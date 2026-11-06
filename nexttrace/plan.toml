@@ -1,0 +1,99 @@
+name = "nexttrace"
+version = "1.7.5"
+release = 1
+description = "Traceroute with IP geolocation, MTR, MTU probing and DNS tooling"
+license = "GPL-3.0-only"
+arch = "x86_64"
+url = "https://www.nxtrace.org/"
+
+# Go modules are resolved from the proxy in `prepare`, then vendored; the
+# `compile` stage runs offline against ./vendor under strict isolation.
+build_deps = ['go >= 1.27.1']
+
+[[sources]]
+type = "http"
+url = "https://github.com/nxtrace/NTrace-core/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "b53fe4af76fde3c4726625e97fb27acb62ce1fe4f7208dd9f2a2166c5e9b7cc4"
+extract_to = "source"
+
+# GOTOOLCHAIN=local: go.mod pins `go 1.27.1`; never let the toolchain download a
+# second Go tree at build time. Module and build caches live under /tmp inside
+# the sandbox: the layer harvester cannot copy Go's read-only module cache out of
+# the build tree, and nothing there is needed after the stage ends.
+[pipeline.prepare]
+isolation = "relaxed"
+env = { GOTOOLCHAIN = 'local', GOFLAGS = '-mod=mod', GOPATH = '/tmp/go', GOCACHE = '/tmp/go-cache/build' }
+script = '''
+cd source/NTrace-core-${VERSION}
+go mod vendor'''
+
+[pipeline.compile]
+env = { GOTOOLCHAIN = 'local', CGO_ENABLED = '0', GOFLAGS = '-mod=vendor', GOPROXY = 'off', GOSUMDB = 'off', GOPATH = '/tmp/go', GOCACHE = '/tmp/go-cache/build' }
+script = '''
+cd source/NTrace-core-${VERSION}
+
+LDFLAGS="-s -w -X github.com/nxtrace/NTrace-core/config.Version=v${VERSION}"
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+LDFLAGS="${LDFLAGS} -X github.com/nxtrace/NTrace-core/config.BuildDate=${BUILD_DATE}"
+
+# Three upstream flavors, released under the same tag:
+#   nexttrace       full feature set (WebUI, Globalping, MTR, DNS client, MTU)
+#   nexttrace-tiny  traceroute + MTU + fast trace only
+#   ntr             MTR-only, runs the MTR TUI by default
+go build -trimpath -ldflags "${LDFLAGS}" -o nexttrace .
+go build -trimpath -tags flavor_tiny -ldflags "${LDFLAGS}" -o nexttrace-tiny .
+go build -trimpath -tags flavor_ntr -ldflags "${LDFLAGS}" -o ntr'''
+
+# Smoke test: every flavor must start and report its version. Cheap enough to
+# keep in the pipeline, and it catches a broken build tag combination before the
+# archive is sealed. `wright build --skip-check` bypasses it.
+[pipeline.check]
+script = '''
+cd source/NTrace-core-${VERSION}
+./nexttrace --version > /dev/null
+./nexttrace-tiny --version > /dev/null
+./ntr --version > /dev/null'''
+
+[pipeline.staging]
+script = '''
+cd source/NTrace-core-${VERSION}
+install -Dm755 nexttrace ${STAGING_DIR}/usr/bin/nexttrace
+install -Dm755 nexttrace-tiny ${STAGING_DIR}/usr/bin/nexttrace-tiny
+install -Dm755 ntr ${STAGING_DIR}/usr/bin/ntr
+
+install -Dm644 LICENSE ${STAGING_DIR}/usr/share/licenses/nexttrace/LICENSE
+install -Dm644 nt_config.yaml ${STAGING_DIR}/usr/share/doc/nexttrace/nt_config.yaml.example
+install -Dm644 geofeed.example.csv ${STAGING_DIR}/usr/share/doc/nexttrace/geofeed.example.csv
+install -Dm644 ptr.example.csv ${STAGING_DIR}/usr/share/doc/nexttrace/ptr.example.csv'''
+
+# Raw-socket probing needs CAP_NET_RAW (ICMP) and CAP_NET_ADMIN (TTL rewriting).
+# File capabilities survive because the binaries are not setuid; a plain
+# non-root user can then trace without sudo. `setcap` is best-effort so the
+# package still installs into a chroot or an unprivileged image build.
+[[output]]
+name = "nexttrace"
+description = "Full build: traceroute, DNS client, MTU, speed test, MTR, Globalping, WebUI"
+include = [
+    "/usr/bin/nexttrace",
+    "/usr/share/licenses/nexttrace/**",
+    "/usr/share/doc/nexttrace/**",
+]
+runtime_deps = ['ca-certificates']
+hooks.post_install = "setcap cap_net_raw,cap_net_admin+eip /usr/bin/nexttrace 2>/dev/null || true"
+hooks.post_upgrade = "setcap cap_net_raw,cap_net_admin+eip /usr/bin/nexttrace 2>/dev/null || true"
+
+[[output]]
+name = "nexttrace-tiny"
+description = "Lightweight build: traceroute, standalone MTU probing and fast trace"
+include = ["/usr/bin/nexttrace-tiny"]
+runtime_deps = ['ca-certificates']
+hooks.post_install = "setcap cap_net_raw,cap_net_admin+eip /usr/bin/nexttrace-tiny 2>/dev/null || true"
+hooks.post_upgrade = "setcap cap_net_raw,cap_net_admin+eip /usr/bin/nexttrace-tiny 2>/dev/null || true"
+
+[[output]]
+name = "ntr"
+description = "MTR-only build, starts the MTR TUI by default"
+include = ["/usr/bin/ntr"]
+runtime_deps = ['ca-certificates']
+hooks.post_install = "setcap cap_net_raw,cap_net_admin+eip /usr/bin/ntr 2>/dev/null || true"
+hooks.post_upgrade = "setcap cap_net_raw,cap_net_admin+eip /usr/bin/ntr 2>/dev/null || true"

@@ -1,12 +1,12 @@
 name = "niri"
 version = "26.04"
-release = 2
+release = 3
 description = "Scrollable-tiling Wayland compositor"
 license = "GPL-3.0-or-later"
 arch = "x86_64"
 url = "https://github.com/niri-wm/niri"
 
-link_deps = ['cairo', 'glib', 'libdisplay-info', 'libinput', 'mesa', 'pango', 'pipewire', 'seatd', 'systemd', 'wayland', 'libxkbcommon']
+link_deps = ['cairo', 'glib', 'libdisplay-info', 'libinput', 'mesa', 'pango', 'seatd', 'systemd', 'wayland', 'libxkbcommon']
 build_deps = ['rust-bin']
 
 [[sources]]
@@ -38,7 +38,7 @@ isolation = "relaxed"
 env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target' }
 script = '''
 cd source/*
-cargo build --release --locked'''
+cargo build --release --locked --no-default-features'''
 
 [pipeline.staging]
 script = '''
@@ -46,9 +46,8 @@ cd source/*
 install -Dm755 ${WORKDIR}/target/release/niri ${STAGING_DIR}/usr/bin/niri
 install -Dm755 resources/niri-session ${STAGING_DIR}/usr/bin/niri-session
 install -Dm644 resources/niri.desktop ${STAGING_DIR}/usr/share/wayland-sessions/niri.desktop
-install -Dm644 resources/niri-portals.conf ${STAGING_DIR}/usr/share/xdg-desktop-portal/niri-portals.conf
 install -Dm644 resources/niri.service ${STAGING_DIR}/usr/lib/systemd/user/niri.service
 install -Dm644 resources/niri-shutdown.target ${STAGING_DIR}/usr/lib/systemd/user/niri-shutdown.target'''
 
 [[output]]
-runtime_deps = ['seatd', 'pipewire', 'xdg-desktop-portal', 'cairo', 'glib', 'libdisplay-info', 'libinput', 'mesa', 'pango', 'systemd', 'wayland', 'libxkbcommon']
+runtime_deps = ['seatd', 'cairo', 'glib', 'libdisplay-info', 'libinput', 'mesa', 'pango', 'systemd', 'wayland', 'libxkbcommon']

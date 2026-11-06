@@ -1,5 +1,5 @@
 name = "typio"
-version = "0.6.4"
+version = "0.6.5"
 release = 1
 description = "Wayland-native input method host for the Typio framework"
 license = "MIT"
