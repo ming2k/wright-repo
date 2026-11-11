@@ -1,13 +1,15 @@
 name = "optics"
-version = "0.0.74"
+version = "0.0.78"
 release = 1
-description = "Optics rendering libraries: flux, glyph, vista, prism, lens, iris, and transit"
+description = "Optics rendering libraries: flux, glyph, vista, prism, lens, iris, transit, and svg"
 license = "MIT"
 arch = "x86_64"
 url = "https://github.com/ming2k/optics"
 
+# The release build compiles all shaders with slangc (Slang 2026.17+);
+# glslangValidator is no longer used.
 build_deps = [
-    'meson', 'ninja', 'glslang', 'pkgconf',
+    'meson', 'ninja', 'shader-slang >= 2026.17', 'pkgconf',
     'vulkan-headers', 'wayland-protocols',
 ]
 link_deps = [
@@ -33,6 +35,7 @@ meson setup build --prefix=/usr --buildtype=release \
     -Dvista=true \
     -Dprism=true \
     -Dtransit=true \
+    -Dsvg=true \
     -Dexamples=false \
     -Dtests=false
 '''
@@ -157,6 +160,20 @@ hooks.post_install = "ldconfig 2>/dev/null || true"
 hooks.post_upgrade = "ldconfig 2>/dev/null || true"
 hooks.post_remove = "ldconfig 2>/dev/null || true"
 
+[[output]]
+name = "svg"
+description = "libsvg SVG vector-document compiler: parse once, paint at any size"
+include = [
+    "/usr/include/svg/**",
+    "/usr/lib/libsvg.so",
+    "/usr/lib/libsvg.so.*",
+    "/usr/lib/pkgconfig/svg.pc",
+]
+runtime_deps = ['optics:flux = ${VERSION}', 'glibc']
+hooks.post_install = "ldconfig 2>/dev/null || true"
+hooks.post_upgrade = "ldconfig 2>/dev/null || true"
+hooks.post_remove = "ldconfig 2>/dev/null || true"
+
 # This plan intentionally has no catch-all "optics" output. Consumers depend
 # on the concrete outputs they link: optics:flux, optics:glyph,
-# optics:vista, optics:prism, optics:lens, optics:iris, and optics:transit.
+# optics:vista, optics:prism, optics:lens, optics:iris, optics:transit, and optics:svg.

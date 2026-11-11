@@ -1,0 +1,49 @@
+name = "shader-slang"
+version = "2026.21"
+release = 1
+description = "Slang shading language compiler, language server, and runtime libraries"
+license = "Apache-2.0 WITH LLVM-exception"
+arch = "x86_64"
+url = "https://github.com/shader-slang/slang"
+
+# Slang's ABI is still pre-1.0 and each release uses a fully versioned
+# libslang-compiler soname. Anything linking libslang-compiler must pin an
+# exact version and be rebuilt on every Slang update.
+link_deps = ['glibc', 'gcc:gcc-libs', 'gcc:libstdc++']
+
+# Use the officially built glibc-2.28 release artifact: it is self-contained,
+# has no bundled LLVM JIT library, and does not ship CMake package files that
+# would reference optional components. The regular linux-x86_64 artifact is
+# ~250 MiB installed and its CMake config requires libslang-llvm.so; the
+# deprecated GFX library also depends on libX11, which this Wayland-only
+# distro does not provide. C/C++ consumers can use pkg-config
+# (slang-compiler) or link -lslang-compiler directly.
+[[sources]]
+type = "http"
+sha256 = "7b8800e7115668bfb073456ada3b20fa40718d7be41e7beec7c46c31351ba569"
+url = "https://github.com/shader-slang/slang/releases/download/v${VERSION}/slang-${VERSION}-linux-x86_64-glibc-2.28.tar.gz"
+extract_to = "source"
+
+[pipeline.staging]
+script = '''
+cd source
+install -d "${STAGING_DIR}/usr"
+cp -a bin include lib share "${STAGING_DIR}/usr/"
+
+# Do not install the legacy libslang.so compatibility symlink: it conflicts
+# with the S-Lang library name and upstream removes it at the end of 2026.
+# Drop the deprecated GFX library too; it needs libX11, which is not packaged.
+rm -f "${STAGING_DIR}/usr/lib/libslang.so" \
+      "${STAGING_DIR}/usr/lib/libgfx.so" \
+      "${STAGING_DIR}/usr/lib/libgfx.so.0.${VERSION}"
+
+install -Dm644 LICENSE "${STAGING_DIR}/usr/share/licenses/shader-slang/LICENSE"
+cp -a LICENSES third-party-notices "${STAGING_DIR}/usr/share/licenses/shader-slang/"
+install -Dm644 README.md "${STAGING_DIR}/usr/share/doc/shader-slang/README.md"'''
+
+[[output]]
+runtime_deps = ['glibc', 'gcc:gcc-libs', 'gcc:libstdc++']
+
+[output.hooks]
+post_install = "ldconfig 2>/dev/null || true"
+post_upgrade = "ldconfig 2>/dev/null || true"

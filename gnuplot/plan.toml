@@ -1,0 +1,62 @@
+name = "gnuplot"
+version = "6.0.6"
+release = 1
+description = "Command-line driven data and function plotting utility (cairo, webp, Lua/TikZ)"
+license = "gnuplot"
+arch = "x86_64"
+url = "https://www.gnuplot.info"
+
+link_deps = ['cairo', 'pango', 'libwebp', 'lua', 'readline']
+build_deps = ['pkgconf']
+
+[[sources]]
+type = "http"
+sha256 = "9d39d8499c9533550144092375aac45ba8bf0c18c9cee50897fe411b6d93004e"
+url = "https://downloads.sourceforge.net/project/gnuplot/gnuplot/${VERSION}/gnuplot-${VERSION}.tar.gz"
+extract_to = "source"
+
+[options]
+ccache = true
+
+# File-oriented build: cairo/pango terminals (pngcairo, pdfcairo, svg,
+# epscairo, cairolatex), webp, and the Lua/TikZ terminals. Interactive GUI
+# terminals are disabled on purpose to keep the dependency set small; libgd is
+# absent as well, so the gd-based png/jpeg/gif terminals stay off.
+# --without-latex avoids writing TeX support files outside /usr.
+[pipeline.configure]
+script = '''
+cd source/gnuplot-${VERSION}
+./configure --prefix=/usr \
+    --sysconfdir=/etc \
+    --without-x \
+    --disable-wxwidgets \
+    --with-qt=no \
+    --with-cairo \
+    --without-gd \
+    --without-libcerf \
+    --without-latex \
+    --with-readline=gnu'''
+
+[pipeline.compile]
+script = '''
+cd source/gnuplot-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.check]
+script = '''
+cd source/gnuplot-${VERSION}
+./src/gnuplot --version | grep -F 'gnuplot 6.0'
+./src/gnuplot -e 'set terminal' </dev/null > terminals.txt 2>&1
+grep -F 'pngcairo' terminals.txt
+grep -F 'webp' terminals.txt
+grep -F 'tikz' terminals.txt'''
+
+[pipeline.staging]
+script = '''
+cd source/gnuplot-${VERSION}
+make DESTDIR=${STAGING_DIR} install
+
+test -x ${STAGING_DIR}/usr/bin/gnuplot'''
+
+[[output]]
+runtime_deps = ['cairo', 'pango', 'libwebp', 'lua', 'readline']

@@ -1,0 +1,39 @@
+name = "vulkan-utility-libraries"
+version = "1.4.357.0"
+release = 1
+description = "Vulkan Utility Libraries (headers and static libraries)"
+license = "Apache-2.0"
+arch = "x86_64"
+url = "https://github.com/KhronosGroup/Vulkan-Utility-Libraries"
+
+# VulkanUtilityLibrariesConfig.cmake calls find_dependency(VulkanHeaders), so
+# consumers must have the headers package available at link time.
+link_deps = ['vulkan-headers']
+build_deps = ['cmake', 'ninja', 'vulkan-headers']
+
+[[sources]]
+type = "http"
+sha256 = "6d450436aea4a821d7b0d8bb914c2e375088d98eeeaad0fbf059fdb06ac937f4"
+url = "https://github.com/KhronosGroup/Vulkan-Utility-Libraries/archive/refs/tags/vulkan-sdk-${VERSION}.tar.gz"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/Vulkan-Utility-Libraries-vulkan-sdk-${VERSION}
+cmake -B build -G Ninja \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_SKIP_INSTALL_RPATH=ON \
+    -DBUILD_TESTS=OFF'''
+
+[pipeline.compile]
+script = '''
+cd source/Vulkan-Utility-Libraries-vulkan-sdk-${VERSION}
+cmake --build build -j $(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/Vulkan-Utility-Libraries-vulkan-sdk-${VERSION}
+DESTDIR=${STAGING_DIR} cmake --install build
+install -Dm644 LICENSE.md "${STAGING_DIR}/usr/share/licenses/vulkan-utility-libraries/LICENSE.md"
+cp -a LICENSES "${STAGING_DIR}/usr/share/licenses/vulkan-utility-libraries/"'''

@@ -33,7 +33,7 @@ powered by the **Optics** graphics stack (`iris` + `flux` + `lens`).
 
 ### What this plan does NOT do
 - Does **not** build `optics` itself — `optics` is already deployed
-  (`optics:* 0.0.66-1`) and is a separate plan.
+  (`optics:* 0.0.75-1`) and is a separate plan.
 - Does **not** build `cargo`/`rust` — they are provided by `rust-bin` plans on
   the host (`rust-bin 1.99.1`, `rustc` and `cargo` at `/home/ming/.cargo/bin`).
 - Does **not** bundle the `docs/` tree into the package — the repo documents
@@ -49,7 +49,7 @@ powered by the **Optics** graphics stack (`iris` + `flux` + `lens`).
 | `wright` | `/usr/bin/wright`, `v5.8.5`; config `/etc/wright/wright.toml` (`max_cpus = 14`) |
 | Plan store | `/var/lib/wright/plans` (git repo, 595 plans, targets: `appstream:appstream`, `desktop-file-utils:desktop-file-utils`) |
 | `rust-bin` | `1.99.1-1-x86_64` deployed; `rustc`/`cargo` available |
-| Optics | `optics:flux`, `optics:iris`, `optics:lens`, `optics:glyph`, `optics:prism`, `optics:vista`, `optics:transit` — all `0.0.66-1-x86_64` deployed |
+| Optics | `optics:flux`, `optics:iris`, `optics:lens`, `optics:glyph`, `optics:prism`, `optics:vista`, `optics:transit`, `optics:svg` — deployed |
 | System headers/pc | `/usr/include/flux`, `/usr/include/iris`, `/usr/include/lens`, `/usr/lib{,64}/pkgconfig/{iris,flux,lens}.pc` |
 | Wayland/Vulkan runtime | `WAYLAND_DISPLAY=wayland-0` set, Vulkan ICDs present (intel / lvp), `libxkbcommon` present |
 
@@ -276,7 +276,7 @@ pixel pass, IPC rotation+navigation, clean `quit` with socket unlink).
 | :--- | :--- |
 | Build system | cargo (`--release --locked --bins`) |
 | Link model | system Optics via pkg-config `-sys` crates |
-| Version pin | `v0.0.1` upstream tag; deps pinned by committed `Cargo.lock` + `optics v0.0.66` |
+| Version pin | `v0.0.1` upstream tag; deps pinned by committed `Cargo.lock` + `optics v0.0.75` |
 | Outputs | 1 package: 4 binaries + desktop entry + `/etc/ufm/config` |
 | Deps | `cargo/rustc/pkgconf` + `optics:iris/flux/lens` + wayland/xkb/systemd/vulkan-loader |
 | Verification | `wright lint` → `cargo clippy` → `cargo test` → `wright build --seal` → `wright merge` → `wright check` + host `verify_live_run.sh` |

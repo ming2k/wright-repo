@@ -1,6 +1,6 @@
 name = "spirv-tools"
 # spirv-tools' native release tag; v2026.2 == vulkan-sdk-1.4.350.1 (same upstream commit).
-version = "2026.3"
+version = "2026.4"
 release = 1
 description = "API and commands for processing SPIR-V modules"
 license = "Apache-2.0"
@@ -12,7 +12,7 @@ build_deps = ['cmake', 'ninja', 'spirv-headers']
 
 [[sources]]
 type = "http"
-sha256 = "fff0667b25dfb98177da3cc4cc61ac277d076786df42baaf8d9635a25bdf9226"
+sha256 = "92df4c377603f086c3d2a1eb2bd9b8f883a73ca890fb939d78a0cecdcc01686c"
 url = "https://github.com/KhronosGroup/SPIRV-Tools/archive/refs/tags/v${VERSION}.tar.gz"
 extract_to = "source"
 

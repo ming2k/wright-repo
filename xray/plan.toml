@@ -1,8 +1,5 @@
 name = "xray"
-# 26.10.21 is the emergency security release: 26.10.10/26.10.17 shipped three
-# bundled root certificates that were withdrawn after an intermediate CA key
-# was compromised upstream. Both were pulled from the release page.
-version = "26.10.21"
+version = "26.11.9"
 release = 1
 description = "Platform for building proxies to bypass network restrictions"
 license = "MPL-2.0"
@@ -14,7 +11,7 @@ build_deps = ['go']
 
 [[sources]]
 type = "http"
-sha256 = "44ef4874529a03848c90f1fdcfb763350fbc5f1de741ec90e0024d651df25650"
+sha256 = "d5a47bed1b85e1cdfe3cb2f88a02e2db7144f0f8bee541d20b84fafa8fdf6c8d"
 url = "https://github.com/XTLS/Xray-core/archive/v${VERSION}.tar.gz"
 extract_to = "source"
 

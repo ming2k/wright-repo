@@ -1,0 +1,57 @@
+name = "vulkan-validation-layers"
+# Keep in lockstep with vulkan-headers and spirv-headers (1.4.357.0).
+version = "1.4.357.0"
+release = 1
+description = "Khronos Vulkan validation layers"
+license = "Apache-2.0"
+arch = "x86_64"
+url = "https://github.com/KhronosGroup/Vulkan-ValidationLayers"
+
+link_deps = ['glibc', 'gcc:gcc-libs', 'gcc:libstdc++']
+build_deps = [
+    'cmake', 'ninja', 'pkgconf', 'python', 'wayland',
+    'vulkan-headers', 'vulkan-utility-libraries',
+    'spirv-headers', 'spirv-tools',
+]
+
+[[sources]]
+type = "http"
+sha256 = "73180b11992a3554e97ebc18e6bf2b45ff9790ded9d87fc526c7bab865d1303f"
+url = "https://github.com/KhronosGroup/Vulkan-ValidationLayers/archive/refs/tags/vulkan-sdk-${VERSION}.tar.gz"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/Vulkan-ValidationLayers-vulkan-sdk-${VERSION}
+# UPDATE_DEPS defaults to ON and downloads private copies of Vulkan-Headers,
+# Vulkan-Utility-Libraries, SPIRV-Headers, and SPIRV-Tools during configure.
+# Use the distro packages instead.
+cmake -B build -G Ninja \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_SKIP_INSTALL_RPATH=ON \
+    -DUPDATE_DEPS=OFF \
+    -DBUILD_TESTS=OFF \
+    -DBUILD_WSI_XCB_SUPPORT=OFF \
+    -DBUILD_WSI_XLIB_SUPPORT=OFF \
+    -DBUILD_WSI_XLIB_XRANDR_SUPPORT=OFF \
+    -DBUILD_WSI_WAYLAND_SUPPORT=ON'''
+
+[pipeline.compile]
+script = '''
+cd source/Vulkan-ValidationLayers-vulkan-sdk-${VERSION}
+cmake --build build -j $(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/Vulkan-ValidationLayers-vulkan-sdk-${VERSION}
+DESTDIR=${STAGING_DIR} cmake --install build
+install -Dm644 LICENSE.txt "${STAGING_DIR}/usr/share/licenses/vulkan-validation-layers/LICENSE.txt"
+cp -a LICENSES "${STAGING_DIR}/usr/share/licenses/vulkan-validation-layers/"'''
+
+[[output]]
+runtime_deps = ['glibc', 'gcc:gcc-libs', 'gcc:libstdc++']
+
+[output.hooks]
+post_install = "ldconfig 2>/dev/null || true"
+post_upgrade = "ldconfig 2>/dev/null || true"

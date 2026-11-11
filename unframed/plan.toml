@@ -26,11 +26,11 @@ extract_to = "source"
 # unframed's Cargo.toml references the Optics Rust bindings via relative
 # path dependencies (../optics/bindings/{iris,flux,lens}-rs/crates/*), so the
 # optics source tree must be present *sibling* to unframed-${VERSION} inside
-# the forge source directory (i.e. extracted as source/optics-0.0.66/).
+# the forge source directory (i.e. extracted as source/optics-0.0.75/).
 [[sources]]
 type = "http"
 sha256 = "SKIP"
-url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.66.tar.gz"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.75.tar.gz"
 extract_to = "source"
 
 [pipeline.configure]
@@ -39,7 +39,7 @@ cd source/unframed-${VERSION}
 # No configure step: cargo reads Cargo.toml + Cargo.lock.
 # Verify the path-dependency layout cargo expects, then fail fast if the
 # system Optics pkg-config files are missing.
-test -d ../optics-0.0.66/bindings/iris-rs/crates/iris
+test -d ../optics-0.0.75/bindings/iris-rs/crates/iris
 pkg-config --exists iris flux lens && pkg-config --modversion iris flux lens'''
 
 [pipeline.compile]
