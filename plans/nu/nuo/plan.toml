@@ -1,0 +1,110 @@
+name = "nuo"
+version = "0.0.110"
+release = 1
+description = "High-performance modular AI session daemon and semantic terminal system"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/ming2k/nuo"
+
+# cmake + perl build the bundled aws-lc-sys behind rustls; git fetches the
+# tag-pinned netune source that Cargo.lock records.
+build_deps = ["rust-bin", "pkgconf", "cmake", "perl", "git"]
+link_deps = ["gcc:gcc-libs", "glibc"]
+
+[[sources]]
+type = "http"
+url = "https://github.com/ming2k/nuo/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "aa0c15541914bdca245f025837c9d72f20d4f98e94708e0f7e69467c721a20a0"
+extract_to = "source"
+
+# The repository is a multi-crate workspace (crates/*); since 0.0.84 its root
+# package is the dev-only nuo-tests host and the shipped binary lives in
+# crates/nuo. Cargo.lock pins netune v0.1.4 (HTTP egress) to a Git tag, so the
+# forge must fetch it over the network and build --locked. 0.0.107 renamed
+# nuo-guardrails to nuo-security and split it into admission/enforcement
+# (RFC-0007, ADR-0274); 0.0.108 commits the `.cargo/local-siblings.toml` patch
+# template for linked dev worktrees (ADR-0281), which stays inert here because
+# the tag archive ships no `.cargo/config.toml` to apply it; 0.0.109 adds the
+# self-updating client (`nuo update` stages a release asset over the same
+# netune stack and verifies its SHA-256, so it needs neither curl nor a shell);
+# 0.0.110 moves the netune pin to v0.1.4, whose provenance-exact Go HTTP/2
+# header ordering is additive for nuo, and moves all eight netune-* packages
+# to that tag. The workspace MSRV stays 1.95 and no external crate was added
+# or removed. There is no crates.io re-resolution and no prepare patch. The
+# release profile enables thin LTO, one codegen unit, and symbol stripping, so
+# a cold build is long but the installed binary is self-contained (bundled
+# SQLite and AWS-LC).
+#
+# rust-toolchain.toml pins 1.100.0 for rustup users; cargo ignores that file
+# here and rust-bin's 1.99.1 satisfies the 1.95 MSRV.
+
+[pipeline.configure]
+script = '''
+cd source/nuo-${VERSION}
+# A local .cargo/config.toml must never be present in the release source; the
+# tag archive ships config.toml.example plus the inert local-siblings.toml
+# template, and only a copied config.toml would activate its [patch] table.
+test ! -e .cargo/config.toml
+'''
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = "${WORKDIR}/.cargo", CARGO_TARGET_DIR = "${WORKDIR}/target", CARGO_NET_GIT_FETCH_WITH_CLI = "true" }
+script = '''
+cd source/nuo-${VERSION}
+cargo build --locked --release -p nuo'''
+
+# The workspace suites (tests/integration, tests/e2e) need user/network
+# namespaces, a private dbus-daemon, and mock providers, so they do not belong
+# in a package check. What must hold for the shipped artifact is that it links,
+# starts, and its embedded command table still drives the completion emitter:
+# `nuo completions` renders from the same closed command set as the parser
+# (crates/nuo/src/cli.rs), so a non-empty script per shell proves the CLI
+# surface is intact without touching the network. The freshly built binary is
+# a `target/` build, so since 0.0.109 its dev-sandbox bootstrap (ADR-0295)
+# points NUO_HOME at a state-directory sandbox and the host instance is never
+# touched.
+[pipeline.check]
+script = '''
+cd source/nuo-${VERSION}
+nuo_bin="${WORKDIR}/target/release/nuo"
+
+"$nuo_bin" --version | grep -F "${VERSION}"
+"$nuo_bin" --help | grep -q "completions"
+
+for shell in bash zsh fish; do
+    "$nuo_bin" completions "$shell" > "${WORKDIR}/completion.${shell}"
+    test -s "${WORKDIR}/completion.${shell}"
+    grep -q nuo "${WORKDIR}/completion.${shell}"
+done
+
+# An unknown shell must fail loudly instead of emitting a partial script.
+if "$nuo_bin" completions tcsh > /dev/null 2>&1; then
+    echo "completions accepted an unsupported shell" >&2
+    exit 1
+fi'''
+
+[pipeline.staging]
+script = '''
+cd source/nuo-${VERSION}
+nuo_bin="${WORKDIR}/target/release/nuo"
+
+install -Dm755 "$nuo_bin" "${STAGING_DIR}/usr/bin/nuo"
+install -Dm644 LICENSE.md "${STAGING_DIR}/usr/share/licenses/nuo/LICENSE.md"
+install -Dm644 README.md "${STAGING_DIR}/usr/share/doc/nuo/README.md"
+
+# Completions are emitted by the binary itself so they can never drift from the
+# parsed command set. zsh autoloads from a file named after the command.
+install -dm755 "${STAGING_DIR}/usr/share/bash-completion/completions"
+install -dm755 "${STAGING_DIR}/usr/share/zsh/site-functions"
+install -dm755 "${STAGING_DIR}/usr/share/fish/vendor_completions.d"
+
+"$nuo_bin" completions bash > "${STAGING_DIR}/usr/share/bash-completion/completions/nuo"
+"$nuo_bin" completions zsh  > "${STAGING_DIR}/usr/share/zsh/site-functions/_nuo"
+"$nuo_bin" completions fish > "${STAGING_DIR}/usr/share/fish/vendor_completions.d/nuo.fish"'''
+
+[[output]]
+# nuo-host's workspace process isolation is fail-closed: tool execution
+# refuses to run without bwrap (user namespaces must be enabled). TLS egress
+# uses rustls with native roots, so the distro trust store must be present.
+runtime_deps = ["gcc:gcc-libs", "glibc", "ca-certificates", "bubblewrap"]

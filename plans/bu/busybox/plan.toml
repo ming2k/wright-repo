@@ -1,0 +1,34 @@
+name = "busybox"
+version = "1.38.0"
+release = 1
+description = "Utilities for rescue and embedded systems (static binary for initramfs)"
+license = "GPL-2.0-only"
+arch = "x86_64"
+url = "https://busybox.net/"
+
+[[sources]]
+type = "http"
+sha256 = "SKIP"
+url = "https://busybox.net/downloads/busybox-${VERSION}.tar.bz2"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/busybox-${VERSION}
+make defconfig
+# Static binary so it can be dropped directly into a minimal initramfs without libc
+sed -i 's/^# CONFIG_STATIC is not set$/CONFIG_STATIC=y/' .config
+# Disable tc applet which may fail against newer kernel headers lacking CBQ definitions
+sed -i 's/^CONFIG_TC=y$/# CONFIG_TC is not set/' .config
+make oldconfig < /dev/null || yes "" | make oldconfig'''
+
+[pipeline.compile]
+script = '''
+cd source/busybox-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/busybox-${VERSION}
+# Install only the standalone static binary to avoid applet symlink conflicts with coreutils/util-linux
+install -Dm755 busybox ${STAGING_DIR}/usr/bin/busybox'''

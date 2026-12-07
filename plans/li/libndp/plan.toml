@@ -1,0 +1,46 @@
+name = "libndp"
+version = "1.9"
+release = 1
+description = "Library for the IPv6 Neighbor Discovery Protocol"
+license = "LGPL-2.1-or-later"
+arch = "x86_64"
+url = "http://libndp.org/"
+
+build_deps = ['autoconf', 'automake', 'libtool', 'pkgconf']
+
+[[sources]]
+type = "http"
+sha256 = "e564f5914a6b1b799c3afa64c258824a801c1b79a29e2fe6525b682249c65261"
+url = "https://github.com/jpirko/libndp/archive/refs/tags/v${VERSION}.tar.gz"
+extract_to = "source"
+
+[options]
+ccache = true
+
+# The GitHub archive is a plain git snapshot without a generated configure
+# script, so bootstrap it with autogen.sh first.
+[pipeline.configure]
+script = '''
+cd source/libndp-${VERSION}
+./autogen.sh
+./configure --prefix=/usr \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --libdir=/usr/lib \
+    --disable-static'''
+
+[pipeline.compile]
+script = '''
+cd source/libndp-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.check]
+script = '''
+cd source/libndp-${VERSION}
+make check'''
+
+[pipeline.staging]
+script = '''
+cd source/libndp-${VERSION}
+make DESTDIR=${STAGING_DIR} install
+rm -f ${STAGING_DIR}/usr/lib/libndp.la'''

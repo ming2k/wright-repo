@@ -1,0 +1,87 @@
+name = "wright"
+version = "5.9.0"
+release = 1
+description = "Declarative, extensible, sandboxed Linux package manager"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/ming2k/wright"
+
+# `mold` is not optional: the upstream `.cargo/config.toml` hard-codes
+# `-C link-arg=-fuse-ld=mold` for x86_64-unknown-linux-gnu, so a build without
+# it fails at the first link (ADR-0052).
+build_deps = ['rust-bin', 'mold']
+link_deps = ['gcc:gcc-libs', 'glibc']
+
+[[sources]]
+type = "http"
+sha256 = "964ed9d74e4744fa54a35f9fdf73c6925c7d5f4e48606e4bb99cf0dc04c3c1b5"
+url = "https://github.com/ming2k/wright/archive/refs/tags/v${VERSION}.tar.gz"
+extract_to = "source"
+
+[[sources]]
+sha256 = "SKIP"
+type = "local"
+path = "skel-plan.toml"
+
+[pipeline.compile]
+isolation = "relaxed"
+script = '''
+cd source/wright-${VERSION}
+export CARGO_HOME=${WORKDIR}/.cargo
+cargo build --release'''
+
+[pipeline.staging]
+script = '''
+cd source/wright-${VERSION}
+install -Dm755 target/release/wright ${STAGING_DIR}/usr/bin/wright
+
+# Skeleton plan for new packages
+install -Dm644 ${WORKDIR}/skel-plan.toml ${STAGING_DIR}/usr/share/wright/skel/plan.toml
+
+# Plan repository root — created here so permissions are managed by the
+# package. 5.9.0 defaults `general.plans_dir` to this path (ADR-0066); the
+# directory holds an optional `repo.toml` plus the `plans/` shard tree.
+install -dm755 ${STAGING_DIR}/var/lib/wright/repo
+
+# Install shell completions
+install -dm755 ${STAGING_DIR}/usr/share/bash-completion/completions
+install -m644 target/completions/wright.bash ${STAGING_DIR}/usr/share/bash-completion/completions/wright
+install -dm755 ${STAGING_DIR}/usr/share/zsh/site-functions
+install -m644 target/completions/_wright ${STAGING_DIR}/usr/share/zsh/site-functions/_wright
+install -dm755 ${STAGING_DIR}/usr/share/fish/vendor_completions.d
+install -m644 target/completions/wright.fish ${STAGING_DIR}/usr/share/fish/vendor_completions.d/wright.fish
+
+# Install man pages
+install -dm755 ${STAGING_DIR}/usr/share/man/man1
+install -m644 target/man/wright*.1 ${STAGING_DIR}/usr/share/man/man1/'''
+
+[[output]]
+# `ldd` on the installed binary: libc.so.6, libm.so.6, libgcc_s.so.1.
+runtime_deps = ['ca-certificates', 'gcc:gcc-libs', 'glibc']
+hooks.post_install = '''
+# Group for plan authors — members can edit plans without root
+groupadd -r wright 2>/dev/null || true
+
+# Hand the plan repository to the wright group with setgid so new
+# plan dirs/files automatically inherit the group
+chgrp wright /var/lib/wright/repo
+chmod 2775 /var/lib/wright/repo
+chmod -R o-w /var/lib/wright/repo/
+
+echo "Add yourself to the wright group to edit plans without sudo:"
+echo "  usermod -aG wright \$USER"
+'''
+hooks.post_upgrade = '''
+# Re-apply in case a manual chmod/chown drifted the state
+groupadd -r wright 2>/dev/null || true
+chgrp wright /var/lib/wright/repo
+chmod 2775 /var/lib/wright/repo
+chmod -R o-w /var/lib/wright/repo/
+
+# 5.9.0 moved the default plan root from /var/lib/wright/plans to
+# /var/lib/wright/repo (ADR-0066). User plans are never moved automatically.
+if [ -d /var/lib/wright/plans ]; then
+    echo "note: wright 5.9.0 reads plans from /var/lib/wright/repo"
+    echo "      move /var/lib/wright/plans there, or set general.plans_dir"
+fi
+'''

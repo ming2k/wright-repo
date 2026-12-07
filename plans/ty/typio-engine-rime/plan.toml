@@ -1,0 +1,78 @@
+name = "typio-engine-rime"
+version = "0.3.4"
+release = 1
+description = "Rime input engine for the Typio input method framework"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/typio-ime/typio-engine-rime"
+
+build_deps = ['rust-bin', 'typio >= 0.6.12', 'binutils']
+link_deps = ['librime', 'glibc']
+
+[[sources]]
+type = "git"
+url = "https://github.com/typio-ime/typio-engine-rime.git"
+ref = "v${VERSION}"
+extract_to = "source"
+
+[pipeline.prepare]
+script = '''
+cd source
+# The release source pins typio-engine-protocol to a Typio git tag. Rewire it to
+# the standalone crate shipped by the typio package so the worker is built
+# against the exact protocol of the installed host, without a second checkout.
+sed -i -E 's|^typio-engine-protocol = .*|typio-engine-protocol = { path = "/usr/share/typio/crates/typio-engine-protocol" }|' Cargo.toml
+grep -q 'path = "/usr/share/typio/crates/typio-engine-protocol"' Cargo.toml'''
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_GIT_FETCH_WITH_CLI = 'true' }
+script = '''
+cd source
+# No --locked: rewiring the protocol crate to a path dependency legitimately
+# rewrites the single typio-engine-protocol entry in Cargo.lock.
+cargo build --release'''
+
+[pipeline.staging]
+script = '''
+: "${STAGING_DIR:?STAGING_DIR is required}"
+cd source
+
+# Private worker executable + runtime manifest (engine-process model, ADR-0046)
+install -Dm755 "${WORKDIR}/target/release/typio-engine-rime" \
+  "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-rime"
+
+# Ship the repository manifest with the absolute worker command path
+install -Dm644 typio-engine-rime.toml \
+  "${STAGING_DIR}/usr/share/typio/engines/typio-engine-rime.toml"
+sed -i 's|^command = .*|command = "/usr/libexec/typio/engines/typio-engine-rime"|' \
+  "${STAGING_DIR}/usr/share/typio/engines/typio-engine-rime.toml"
+
+# Icons (freedesktop/XDG icon-theme layout)
+install -Dm644 data/icons/hicolor/scalable/apps/typio-rime-symbolic.svg \
+  "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/typio-rime-symbolic.svg"
+install -Dm644 data/icons/hicolor/scalable/apps/typio-rime-latin-symbolic.svg \
+  "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/typio-rime-latin-symbolic.svg"
+
+# Normalize permissions
+chmod -R u=rwX,go=rX "$STAGING_DIR/usr"
+chmod 755 "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-rime"
+
+# Verify staged files
+test -x "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-rime"
+test -f "${STAGING_DIR}/usr/share/typio/engines/typio-engine-rime.toml"
+test -f "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/typio-rime-symbolic.svg"
+test -f "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/typio-rime-latin-symbolic.svg"
+
+# The worker must link the system librime, not carry a build-tree rpath.
+readelf -d "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-rime" \
+  | grep -q 'Shared library: \[librime.so'
+if readelf -d "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-rime" \
+  | grep -Eq '\((RPATH|RUNPATH)\)'; then
+  echo "ERROR: worker carries a build-tree rpath" >&2
+  exit 1
+fi'''
+
+[[output]]
+name = "typio-engine-rime"
+runtime_deps = ['typio', 'librime', 'rime-prelude', 'glibc']

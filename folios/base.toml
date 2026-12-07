@@ -1,0 +1,78 @@
+[folio]
+name = "base"
+version = "2026.05"
+description = "Minimal bootable Theseus Linux system (systemd + glibc)"
+
+plans = [
+    # Core filesystem & data
+    "filesystem",
+    "linux-api-headers",
+    "man-pages",
+    "iana-etc",
+    "tzdata",
+
+    # C library & compression
+    "glibc",
+    "libxcrypt",
+    "zlib",
+    "zstd",
+    "bzip2",
+    "xz",
+    "lz4",
+    "lzo",
+
+    # Essential shell & userland
+    "file",
+    "readline",
+    "ncurses",
+    "bash",
+    "coreutils",
+    "diffutils",
+    "findutils",
+    "gawk",
+    "grep",
+    "sed",
+    "gzip",
+    "tar",
+
+    # Init, device management, permissions
+    "systemd",
+    "dbus",
+    "util-linux",
+    "kmod",
+    "kbd",
+    "shadow",
+    "linux-pam",
+    "acl",
+    "attr",
+    "libcap",
+    "procps-ng",
+    "psmisc",
+
+    # Networking core
+    "iproute2",
+    "openssl",
+    "ca-certificates",
+    "curl",
+
+    # Storage & filesystems
+    "e2fsprogs",
+    "btrfs-progs",
+    "dosfstools",
+    "exfatprogs",
+    "xfsprogs",
+    "cryptsetup",
+    "lvm2",
+
+    # Boot & kernel
+    "dracut-ng",
+    "cpio",
+    "linux-lts",
+    "linux-firmware",
+    "sof-firmware",
+    "intel-ucode",
+
+    # Self-maintenance
+    "wright",
+]
+

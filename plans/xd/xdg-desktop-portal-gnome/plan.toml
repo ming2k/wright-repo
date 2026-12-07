@@ -1,0 +1,37 @@
+name = "xdg-desktop-portal-gnome"
+version = "51.0"
+release = 1
+description = "GNOME backend for xdg-desktop-portal"
+license = "LGPL-2.1-or-later"
+arch = "x86_64"
+url = "https://gitlab.gnome.org/GNOME/xdg-desktop-portal-gnome"
+
+link_deps = ['glib', 'gtk4', 'libadwaita', 'gnome-desktop', 'gsettings-desktop-schemas', 'fontconfig', 'xdg-desktop-portal']
+build_deps = ['meson', 'ninja']
+
+[[sources]]
+type = "http"
+sha256 = "ec228b305091b649c16c690e102aa1d66fc10e9834888d51e411913c82c1430d"
+url = "https://download.gnome.org/sources/xdg-desktop-portal-gnome/51/xdg-desktop-portal-gnome-${VERSION}.tar.xz"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/xdg-desktop-portal-gnome-${VERSION}
+meson setup build --prefix=/usr --buildtype=release -Dsystemduserunitdir=/usr/lib/systemd/user'''
+
+[pipeline.compile]
+script = '''
+cd source/xdg-desktop-portal-gnome-${VERSION}
+ninja -C build'''
+
+[pipeline.staging]
+script = '''
+cd source/xdg-desktop-portal-gnome-${VERSION}
+DESTDIR=${STAGING_DIR} ninja -C build install'''
+
+[[output]]
+runtime_deps = ['gnome-desktop', 'gsettings-desktop-schemas', 'xdg-desktop-portal', 'gtk4', 'libadwaita', 'fontconfig']
+
+[output.hooks]
+post_install = "glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true"

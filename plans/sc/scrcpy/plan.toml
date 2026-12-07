@@ -1,0 +1,65 @@
+name = "scrcpy"
+version = "5.0.1"
+release = 1
+description = "Display and control Android devices over USB or TCP/IP"
+license = "Apache-2.0"
+arch = "x86_64"
+url = "https://github.com/Genymobile/scrcpy"
+
+# The server side of scrcpy is a JVM artifact: building it needs the Android
+# SDK (gradle), so this plan ships the upstream prebuilt server pinned to the
+# same version as the client instead. `compile_server` must stay true (it is
+# what enters server/meson.build at all), and a non-empty `prebuilt_server`
+# replaces the gradle custom_target with a plain copy of the given file.
+# sdl3 >= 3.2, libavformat/libavcodec >= 60.3, libavutil >= 58.2,
+# libswresample and libavdevice (v4l2) all come from ffmpeg/sdl3.
+link_deps = ['ffmpeg', 'libdrm', 'libusb', 'sdl3']
+build_deps = ['meson', 'ninja']
+
+[[sources]]
+type = "http"
+sha256 = "a24b996ac23d0f674d3237c00b39a97829d8acbe9e1657a6c216fd51ea488ee5"
+url = "https://github.com/Genymobile/scrcpy/archive/refs/tags/v${VERSION}.tar.gz"
+extract_to = "source"
+
+# Plain file, no extraction: lands as ${WORKDIR}/scrcpy-server-v${VERSION}.
+[[sources]]
+type = "http"
+sha256 = "764eb6f79811d5211fe9df341120882ba9994c7a61b897d7bf3fb662e53bc536"
+url = "https://github.com/Genymobile/scrcpy/releases/download/v${VERSION}/scrcpy-server-v${VERSION}"
+
+[pipeline.configure]
+script = '''
+cd source/scrcpy-${VERSION}
+meson setup build \
+    --prefix=/usr \
+    --buildtype=release \
+    -Dprebuilt_server=${WORKDIR}/scrcpy-server-v${VERSION}'''
+
+[pipeline.compile]
+script = '''
+cd source/scrcpy-${VERSION}
+ninja -C build -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/scrcpy-${VERSION}
+DESTDIR=${STAGING_DIR} ninja -C build install
+
+test -x ${STAGING_DIR}/usr/bin/scrcpy
+test -f ${STAGING_DIR}/usr/share/scrcpy/scrcpy-server'''
+
+[[output]]
+# adb (android-tools plan) is required at runtime to reach a device; it is not
+# part of this repository yet, so it is intentionally left out of runtime_deps.
+runtime_deps = ['ffmpeg', 'libdrm', 'libusb', 'sdl3', 'mesa']
+
+[output.hooks]
+post_install = '''
+update-desktop-database -q /usr/share/applications 2>/dev/null || true
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+'''
+post_upgrade = '''
+update-desktop-database -q /usr/share/applications 2>/dev/null || true
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+'''

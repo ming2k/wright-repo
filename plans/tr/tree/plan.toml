@@ -1,0 +1,28 @@
+name = "tree"
+version = "2.3.2"
+release = 1
+description = "A directory listing program displaying a depth indented list of files"
+license = "GPL-2.0-or-later"
+arch = "x86_64"
+url = "https://oldmanprogrammer.net/source.php?dir=projects/tree"
+
+link_deps = ['glibc']
+
+[[sources]]
+type = "http"
+sha256 = "6b941dd6cbecfb4d3250700e4d08d8e0c251488981dd4868b90d744234300e21"
+url = "https://oldmanprogrammer.net/tar/tree/tree-${VERSION}.tgz"
+extract_to = "source"
+
+[pipeline.compile]
+script = '''
+cd source/tree-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/tree-${VERSION}
+make DESTDIR=${STAGING_DIR}/usr/bin MANDIR=${STAGING_DIR}/usr/share/man install'''
+
+[[output]]
+runtime_deps = ['glibc']

@@ -1,0 +1,106 @@
+name = "sigil"
+version = "1.4.4"
+release = 1
+description = "Industrial-grade zero-friction Secret Service daemon and PAM unlock module"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/atrium-desktop/sigil"
+
+build_deps = [
+    'rust-bin', 'pkgconf', 'llvm:clang', 'binutils',
+    'meson', 'ninja', 'shader-slang >= 2026.17',
+    # optics-sc validates every generated shader with spirv-val.
+    'spirv-tools',
+    'wayland-protocols', 'vulkan-headers',
+]
+link_deps = [
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'wayland', 'libxkbcommon', 'systemd', 'vulkan-loader',
+    'linux-pam',
+    'gcc:gcc-libs', 'glibc',
+]
+
+[[sources]]
+type = "http"
+url = "https://github.com/atrium-desktop/sigil/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "d1ba673bbb4954b3459b64d20eba2befb907ae5b6c58e4f37ecf33cf45dece23"
+extract_to = "source"
+
+# Build pinned Optics statically in-forge so sigil-prompter embeds liboptics_*.a
+# and carries no runtime dependency on pre-1.0 Optics SONAMEs.
+[[sources]]
+type = "http"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.101.tar.gz"
+sha256 = "f7ef1da03761475a8344ea302cfdd72ae1c5ff88efd0e702b698be77302094a5"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/sigil-${VERSION}
+# A local .cargo/config.toml must never be present in the release source.
+test ! -e .cargo/config.toml
+
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.101" \
+    --buildtype=release \
+    -Ddefault_library=static \
+    -Dexamples=false \
+    -Dtests=false
+'''
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_GIT_FETCH_WITH_CLI = 'true' }
+script = '''
+meson compile -C "${WORKDIR}/optics-build"
+
+cd source/sigil-${VERSION}
+OPTICS_STATIC=1 \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.101" \
+OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
+    cargo build --locked --release -p sigil -p sigil-prompter -p sigil-pam
+'''
+
+[pipeline.staging]
+script = '''
+src="${WORKDIR}/source/sigil-${VERSION}"
+bin="${WORKDIR}/target/release"
+out="${STAGING_DIR}/usr"
+
+# Install binaries
+install -Dm755 "$bin/sigil" "$out/bin/sigil"
+install -Dm755 "$bin/sigil-prompter" "$out/bin/sigil-prompter"
+
+# Install PAM module
+install -Dm755 "$bin/libpam_sigil.so" "$out/lib/security/pam_sigil.so"
+
+# Install systemd units (user)
+install -Dm644 "$src/systemd/user/sigil.service" \
+    "$out/lib/systemd/user/sigil.service"
+install -Dm644 "$src/systemd/user/sigil.socket" \
+    "$out/lib/systemd/user/sigil.socket"
+
+# Install D-Bus service
+install -Dm644 "$src/dbus/org.freedesktop.secrets.service" \
+    "$out/share/dbus-1/services/org.freedesktop.secrets.service"
+
+# Project license
+install -Dm644 "$src/LICENSE" \
+    "$out/share/licenses/sigil/LICENSE"
+
+# Documentation
+install -Dm644 "$src/README.md" "$out/share/doc/sigil/README.md"
+install -Dm644 "$src/SECURITY.md" "$out/share/doc/sigil/SECURITY.md"
+
+# Confirm sigil-prompter embeds the Optics archives: no liboptics_*.so
+# NEEDED entry and no Optics build-tree runpath. Run before any strip step.
+cd "$src"
+scripts/check-optics-link.sh --expect static "$out/bin/sigil-prompter"
+'''
+
+[[output]]
+runtime_deps = [
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'wayland', 'libxkbcommon', 'systemd', 'vulkan-loader',
+    'linux-pam', 'dbus',
+    'gcc:gcc-libs', 'glibc',
+]

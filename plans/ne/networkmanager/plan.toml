@@ -1,0 +1,155 @@
+name = "networkmanager"
+version = "1.58.1"
+release = 2
+description = "Network connection manager and user client library"
+license = "GPL-2.0-or-later AND LGPL-2.1-or-later"
+arch = "x86_64"
+url = "https://networkmanager.dev/"
+
+link_deps = ['curl', 'dbus', 'glib', 'gnutls', 'jansson', 'libndp', 'libnvme', 'libpsl', 'polkit', 'readline', 'systemd', 'util-linux']
+build_deps = ['gettext', 'meson', 'ninja', 'perl', 'pkgconf']
+
+[[sources]]
+type = "http"
+sha256 = "8d112eefc0e0e15d44e93453a8a16760ec07a4037e1f93097abdf55abd5dca2d"
+url = "https://gitlab.freedesktop.org/NetworkManager/NetworkManager/-/archive/${VERSION}/NetworkManager-${VERSION}.tar.gz"
+extract_to = "source"
+
+[options]
+ccache = true
+
+# The sandbox has no /dev/fd, so replace the two process substitutions in the
+# linker-version-script generator with plain temporary files.
+[pipeline.prepare]
+script = '''
+cd source/NetworkManager-${VERSION}
+sed -i \
+    -e 's|grep -Fx -f <(get_symbols_explicit) -v|grep -Fx -v -f "${TMPDIR:-/tmp}/nm-symbols-explicit"|' \
+    -e 's|grep -Fx -f <(get_symbols_nm)|grep -Fx -f "${TMPDIR:-/tmp}/nm-symbols-nm"|' \
+    tools/create-exports-NetworkManager.sh
+sed -i '/^get_symbols_missing() {/a\    get_symbols_explicit > "${TMPDIR:-/tmp}/nm-symbols-explicit"\n    get_symbols_nm > "${TMPDIR:-/tmp}/nm-symbols-nm"' \
+    tools/create-exports-NetworkManager.sh
+grep -F 'nm-symbols-explicit' tools/create-exports-NetworkManager.sh'''
+
+# Optional features are trimmed to what the plan tree can actually supply:
+#   - nmtui is off because libnewt/slang are not packaged;
+#   - CLAT is off because libbpf is not packaged;
+#   - PPP, ModemManager, oFono, teamd and audit are off because those stacks
+#     are absent;
+#   - libnm introspection/vapi and man pages are off because PyGObject is not
+#     packaged and glib is built without GIR data.
+# wpa_supplicant is the Wi-Fi backend, matching the companion plan.
+[pipeline.configure]
+script = '''
+cd source/NetworkManager-${VERSION}
+meson setup build \
+    --prefix=/usr \
+    --sbindir=/usr/bin \
+    --libdir=lib \
+    --buildtype=release \
+    --wrap-mode=nofallback \
+    -Dsystemdsystemunitdir=/usr/lib/systemd/system \
+    -Dudev_dir=/usr/lib/udev \
+    -Ddbus_conf_dir=/usr/share/dbus-1/system.d \
+    -Dkernel_firmware_dir=/usr/lib/firmware \
+    -Dnft=/usr/bin/nft \
+    -Ddnsmasq=/usr/bin/dnsmasq \
+    -Dmodprobe=/usr/bin/modprobe \
+    -Dintrospection=false \
+    -Dvapi=false \
+    -Ddocs=false \
+    -Dman=false \
+    -Dtests=no \
+    -Dmore_asserts=0 \
+    -Dmore_logging=false \
+    -Dlibaudit=no \
+    -Dselinux=false \
+    -Dsystemd_journal=true \
+    -Dsession_tracking=systemd \
+    -Dsuspend_resume=systemd \
+    -Dpolkit=true \
+    -Dcrypto=gnutls \
+    -Dlibpsl=true \
+    -Dconcheck=true \
+    -Dnm_cloud_setup=true \
+    -Dnmcli=true \
+    -Dnmtui=false \
+    -Dmodem_manager=false \
+    -Dppp=false \
+    -Dofono=false \
+    -Dteamdctl=false \
+    -Dovs=true \
+    -Dbluez5_dun=false \
+    -Difcfg_rh=false \
+    -Difupdown=false \
+    -Dnetconfig=no \
+    -Dfirewalld_zone=false \
+    -Dqt=false \
+    -Dconfig_plugins_default=keyfile \
+    -Dconfig_dhcp_default=internal \
+    -Dconfig_wifi_backend_default=wpa_supplicant \
+    -Dreadline=libreadline \
+    -Dclat=false'''
+
+[pipeline.compile]
+script = '''
+cd source/NetworkManager-${VERSION}
+ninja -C build -j$(nproc)'''
+
+[pipeline.check]
+script = '''
+cd source/NetworkManager-${VERSION}
+./build/src/core/NetworkManager --version | grep -F '${VERSION}'
+./build/src/nmcli/nmcli --version | grep -F '${VERSION}'
+test -e build/src/libnm-client-impl/libnm.so'''
+
+[pipeline.staging]
+script = '''
+cd source/NetworkManager-${VERSION}
+DESTDIR=${STAGING_DIR} meson install -C build
+
+# Runtime configuration and plugin directories. NetworkManager creates the
+# state/runtime files itself, but these locations must exist before first use.
+install -dm755 ${STAGING_DIR}/etc/NetworkManager/conf.d
+install -dm755 ${STAGING_DIR}/etc/NetworkManager/dnsmasq.d
+install -dm700 ${STAGING_DIR}/etc/NetworkManager/system-connections
+install -dm755 ${STAGING_DIR}/usr/lib/NetworkManager/VPN
+install -dm755 ${STAGING_DIR}/usr/lib/NetworkManager/conf.d
+install -dm755 ${STAGING_DIR}/usr/lib/NetworkManager/dispatcher.d/pre-down.d
+install -dm755 ${STAGING_DIR}/usr/lib/NetworkManager/dispatcher.d/pre-up.d
+install -dm755 ${STAGING_DIR}/usr/lib/NetworkManager/dispatcher.d/no-wait.d
+
+cat > ${STAGING_DIR}/etc/NetworkManager/NetworkManager.conf <<'EOF'
+# Configuration file for NetworkManager.
+# See "man 5 NetworkManager.conf" for details.
+EOF
+chmod 644 ${STAGING_DIR}/etc/NetworkManager/NetworkManager.conf'''
+
+[[output]]
+name = "libnm"
+description = "NetworkManager client library and development headers"
+include = [
+    "/usr/include/libnm/**",
+    "/usr/lib/libnm.so*",
+    "/usr/lib/pkgconfig/libnm.pc",
+    "/usr/libexec/nm-libnm-helper",
+]
+runtime_deps = ['glib', 'gnutls', 'systemd']
+
+[[output]]
+description = "NetworkManager daemon, nmcli, dispatcher, and configuration assets"
+runtime_deps = ['bash', 'curl', 'dbus', 'glib', 'iproute2', 'jansson', 'libndp', 'libnvme', 'libpsl', 'networkmanager:libnm', 'polkit', 'readline', 'systemd', 'util-linux', 'wpa_supplicant']
+backup = ["/etc/NetworkManager/NetworkManager.conf"]
+
+[output.hooks]
+# Ship the units, but leave enablement to the deployment/folio layer. Enabling
+# NetworkManager.service takes over interfaces from systemd-networkd/dae and
+# also pulls in NetworkManager-dispatcher.service and
+# NetworkManager-wait-online.service through the unit's Also= directives.
+post_install = '''
+systemctl daemon-reload 2>/dev/null || true
+echo ":: Enable NetworkManager with: systemctl enable --now NetworkManager.service"
+'''
+post_upgrade = "systemctl daemon-reload 2>/dev/null || true"
+pre_remove = "systemctl disable --now NetworkManager.service NetworkManager-dispatcher.service 2>/dev/null || true"
+post_remove = "systemctl daemon-reload 2>/dev/null || true"

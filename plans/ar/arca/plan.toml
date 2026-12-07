@@ -1,0 +1,126 @@
+name = "arca"
+version = "0.2.19"
+release = 1
+description = "Fast file manager and desktop file chooser for Wayland"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/atrium-desktop/arca"
+
+build_deps = [
+    'rust-bin', 'pkgconf', 'llvm:clang', 'binutils',
+    'meson', 'ninja', 'shader-slang >= 2026.17',
+    'wayland-protocols', 'vulkan-headers',
+]
+link_deps = [
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'wayland', 'libxkbcommon', 'systemd', 'vulkan-loader',
+    'gcc:gcc-libs', 'glibc',
+]
+
+# GitHub's tag archive, pinned by digest.
+[[sources]]
+type = "http"
+url = "https://github.com/atrium-desktop/arca/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "931a5b3f4834832f7c6f673af5b3f82afd51dd994cce5bb8a6f40e6e742a2482"
+extract_to = "source"
+
+# Arca v0.2.19 defaults to static Optics linking (`features = ["static"]`)
+# against Optics v0.0.93 so the shipped binary embeds liboptics_*.a and carries
+# no runtime dependency on pre-1.0 Optics SONAMEs. Build the pinned Optics
+# static archives in-forge instead of coupling this plan to the system optics
+# package (ADR-0014 / ADR-0016).
+[[sources]]
+type = "http"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.93.tar.gz"
+sha256 = "a95bc5462356bbbc597b5ce078800edaa72404e2a9a820084e41c6ad62f892ee"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/arca-${VERSION}
+# A local .cargo/config.toml must never be present in the release source.
+test ! -e .cargo/config.toml
+
+# Configure the pinned Optics v0.0.93 tree for static-only release archives.
+# Arca's cargo build resolves the tagged Optics Git bindings and the -sys build
+# scripts discover these archives through OPTICS_SOURCE_DIR/OPTICS_BUILD_DIR.
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.93" \
+    --buildtype=release \
+    -Ddefault_library=static \
+    -Dexamples=false \
+    -Dtests=false
+'''
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_GIT_FETCH_WITH_CLI = 'true' }
+script = '''
+meson compile -C "${WORKDIR}/optics-build"
+
+cd source/arca-${VERSION}
+OPTICS_STATIC=1 \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.93" \
+OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
+    cargo build --locked --release -p arca
+'''
+
+[pipeline.staging]
+script = '''
+src="${WORKDIR}/source/arca-${VERSION}"
+bin="${WORKDIR}/target/release"
+out="${STAGING_DIR}/usr"
+
+install -Dm755 "$bin/arca" "$out/bin/arca"
+
+install -Dm644 "$src/assets/org.tessera.Arca.desktop" \
+    "$out/share/applications/org.tessera.Arca.desktop"
+install -Dm644 "$src/assets/arca.desktop" \
+    "$out/share/applications/arca.desktop"
+install -Dm644 "$src/assets/org.tessera.Arca.metainfo.xml" \
+    "$out/share/metainfo/org.tessera.Arca.metainfo.xml"
+
+install -Dm644 "$src/assets/icons/folder.svg" \
+    "$out/share/icons/hicolor/scalable/apps/arca.svg"
+
+for icon in "$src/assets/icons/"*.svg; do
+    install -Dm644 "$icon" "$out/share/arca/icons/$(basename "$icon")"
+done
+
+install -Dm644 "$src/assets/icons/LICENSE-material-rounded.txt" \
+    "$out/share/licenses/arca/LICENSE-material-rounded.txt"
+
+# Confirm the release artifact embeds the Optics archives: no liboptics_*.so
+# NEEDED entry and no Optics build-tree runpath. Run before any strip step.
+cd "$src"
+scripts/check-optics-link.sh --expect static "$out/bin/arca"
+'''
+
+[[output]]
+# Optics is statically linked into the release binary, so no optics:* runtime
+# dependency is needed. The font stack is a direct runtime dependency of
+# liboptics_text.a; Wayland, xkbcommon, the Vulkan loader, and libsystemd stay
+# dynamically linked system libraries.
+# udisks2 is deliberately not a hard dependency: since v0.2.19 Arca mounts,
+# unmounts, and ejects removable volumes through org.freedesktop.UDisks2 on the
+# system bus, but without the daemon it still lists attached volumes and merely
+# reports the missing service (docs/how-to/removable-volumes.md). Pulling
+# udisks2 + polkit into every arca install (for example a portal-only chooser
+# host) would be heavier than the degradation it buys.
+runtime_deps = [
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'wayland', 'libxkbcommon', 'systemd', 'vulkan-loader',
+    'shared-mime-info',
+    'gcc:gcc-libs', 'glibc',
+]
+
+[output.hooks]
+# Refresh desktop/icon caches. Advisory (|| true): these tools may be absent on
+# a minimal wright-managed system.
+post_install = '''
+update-desktop-database -q /usr/share/applications 2>/dev/null || true
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+'''
+post_upgrade = '''
+update-desktop-database -q /usr/share/applications 2>/dev/null || true
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+'''

@@ -1,0 +1,83 @@
+name = "psmisc"
+version = "23.7"
+release = 1
+description = "Small utilities for the proc filesystem: fuser, killall, peekfd, prtstat, pslog, pstree"
+license = "GPL-2.0-or-later"
+arch = "x86_64"
+url = "https://gitlab.com/psmisc/psmisc"
+
+# pstree is the only tool that links NLS/terminal support through ncurses;
+# everything else needs libc only. The SourceForge tarball ships the
+# pre-generated configure, man pages and .gmo catalogs, so no gettext,
+# autotools or po4a run in the build.
+link_deps = ['ncurses']
+
+[[sources]]
+type = "http"
+sha256 = "58c55d9c1402474065adae669511c191de374b0871eec781239ab400b907c327"
+url = "https://downloads.sourceforge.net/project/psmisc/psmisc/psmisc-${VERSION}.tar.xz"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/psmisc-${VERSION}
+# SELinux and AppArmor support are dlopen()-based runtime probes. Wright's
+# system does not ship either policy stack, so both are disabled explicitly
+# instead of relying on the upstream default.
+./configure --prefix=/usr    \
+            --disable-selinux \
+            --disable-apparmor'''
+
+[pipeline.compile]
+script = '''
+cd source/psmisc-${VERSION}
+make -j$(nproc)'''
+
+# Upstream's testsuite is DejaGnu/Expect based, and `expect spawn` needs a
+# devpts mount that strict isolation does not provide, so `make check` would
+# always fail inside the sandbox. This check stage exercises the same six
+# binaries directly instead: version identity, the signal tables, procfs
+# walking, and a real kill through killall.
+[pipeline.check]
+script = '''
+cd source/psmisc-${VERSION}
+
+# peekfd prints its version and then exits 1, so capture the output rather
+# than trusting the exit status.
+for tool in fuser killall peekfd prtstat pslog pstree; do
+  out=$(./src/${tool} -V 2>&1 || true)
+  case "$out" in
+    *"(PSmisc) ${VERSION}"*) ;;
+    *)
+      echo "check: ${tool} did not report version ${VERSION}:"
+      echo "$out"
+      exit 1
+      ;;
+  esac
+done
+
+# Signal tables and procfs walking must work without a controlling terminal.
+./src/killall -l | grep -qw KILL
+./src/fuser -l | grep -qw KILL
+./src/pstree -p $$ | grep -q '([0-9]*)'
+./src/prtstat $$ | grep -q '^Process:'
+./src/pslog $$ > /dev/null
+
+# Give the victim a unique comm name (15 chars max: TASK_COMM_LEN - 1) so the
+# match cannot hit an unrelated process, then prove killall terminates it.
+install -m755 "$(command -v sleep)" /tmp/psmisc-check-x
+/tmp/psmisc-check-x 300 &
+victim=$!
+./src/killall -q psmisc-check-x
+if kill -0 "${victim}" 2>/dev/null; then
+  echo "check: killall did not terminate psmisc-check-x (${victim})"
+  exit 1
+fi'''
+
+[pipeline.staging]
+script = '''
+cd source/psmisc-${VERSION}
+make DESTDIR=${STAGING_DIR} install'''
+
+[[output]]
+runtime_deps = ['glibc', 'ncurses']

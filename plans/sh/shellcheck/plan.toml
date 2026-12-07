@@ -1,0 +1,42 @@
+name = "shellcheck"
+version = "0.11.0"
+release = 1
+description = "Static analysis tool for shell scripts"
+license = "GPL-3.0-or-later"
+arch = "x86_64"
+url = "https://www.shellcheck.net/"
+
+# Upstream builds ShellCheck with GHC/Cabal, which is not packaged in this
+# repository. Ship the official upstream static Linux x86_64 release binary.
+[[sources]]
+type = "http"
+url = "https://github.com/koalaman/shellcheck/releases/download/v${VERSION}/shellcheck-v${VERSION}.linux.x86_64.tar.xz"
+sha256 = "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
+extract_to = "source"
+
+# Smoke test the binary before staging: confirm reported version, clean script
+# pass, and a known diagnostic (SC2086) with exit code 1.
+[pipeline.check]
+script = '''
+cd source/shellcheck-v${VERSION}
+
+./shellcheck --version | grep -Fx "version: ${VERSION}"
+
+printf '#!/bin/sh\necho "ok"\n' | ./shellcheck -
+
+rc=0
+out=$(printf '#!/bin/sh\necho $1\n' | ./shellcheck -f gcc -) || rc=$?
+test "${rc}" -eq 1
+grep -q 'SC2086' <<< "${out}"'''
+
+[pipeline.staging]
+script = '''
+cd source/shellcheck-v${VERSION}
+
+install -Dm755 shellcheck "${STAGING_DIR}/usr/bin/shellcheck"
+install -Dm644 README.txt "${STAGING_DIR}/usr/share/doc/shellcheck/README.txt"
+install -Dm644 LICENSE.txt "${STAGING_DIR}/usr/share/licenses/shellcheck/LICENSE"'''
+
+# The upstream Linux release binary is fully statically linked and has no
+# runtime shared-library dependencies.
+[[output]]

@@ -1,0 +1,43 @@
+name = "prudence"
+version = "0.0.3"
+release = 1
+description = "Rust CLI for moving files and directories into the XDG trash"
+license = "NOASSERTION"
+arch = "x86_64"
+url = "https://github.com/ming2k/prudence"
+
+
+build_deps = ['rust-bin']
+
+[[sources]]
+type = "http"
+sha256 = "1f52e7e79de5a5db59e67cfeff60f68aaa74011814433fa6d6bc0d12bd176e78"
+url = "https://github.com/ming2k/prudence/archive/refs/tags/v${VERSION}.tar.gz"
+extract_to = "source"
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target' }
+script = '''
+cd source/prudence-${VERSION}
+cargo build --release --locked'''
+
+[pipeline.staging]
+script = '''
+cd source/prudence-${VERSION}
+
+install -Dm755 ${WORKDIR}/target/release/prudence ${STAGING_DIR}/usr/bin/prudence
+ln -sfn prudence ${STAGING_DIR}/usr/bin/trash
+
+install -Dm644 man/man1/prudence.1 ${STAGING_DIR}/usr/share/man/man1/prudence.1
+
+# Bash and Fish completions register both the `prudence` and `trash` command
+# names, so install them under both names. Zsh uses a single _prudence file
+# with `#compdef prudence trash`.
+install -Dm644 completions/prudence.bash ${STAGING_DIR}/usr/share/bash-completion/completions/prudence
+install -Dm644 completions/prudence.bash ${STAGING_DIR}/usr/share/bash-completion/completions/trash
+
+install -Dm644 completions/_prudence ${STAGING_DIR}/usr/share/zsh/site-functions/_prudence
+
+install -Dm644 completions/prudence.fish ${STAGING_DIR}/usr/share/fish/vendor_completions.d/prudence.fish
+install -Dm644 completions/prudence.fish ${STAGING_DIR}/usr/share/fish/vendor_completions.d/trash.fish'''

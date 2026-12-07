@@ -1,0 +1,56 @@
+name = "nspr"
+version = "4.41"
+release = 1
+description = "Netscape Portable Runtime (NSPR), providing the libnspr4 shared library"
+license = "MPL-2.0"
+arch = "x86_64"
+url = "https://developer.mozilla.org/en-US/docs/Mozilla/Projects/NSPR"
+
+link_deps = ['glibc']
+
+[[sources]]
+type = "http"
+sha256 = "c562b8ddfe93704b7dc077be013f01448fdc6c124b1821c0f10471a71cb2e9e6"
+url = "https://archive.mozilla.org/pub/nspr/releases/v${VERSION}/src/nspr-${VERSION}.tar.gz"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/nspr-${VERSION}/nspr
+./configure \
+    --prefix=/usr \
+    --libdir=/usr/lib \
+    --includedir=/usr/include/nspr \
+    --enable-64bit \
+    --enable-optimize \
+    --disable-debug'''
+
+[pipeline.compile]
+script = '''
+cd source/nspr-${VERSION}/nspr
+make -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/nspr-${VERSION}/nspr
+make DESTDIR=${STAGING_DIR} install
+
+# NSPR has no --disable-static switch; drop the static archives.
+rm -f ${STAGING_DIR}/usr/lib/libnspr4.a \
+      ${STAGING_DIR}/usr/lib/libplc4.a \
+      ${STAGING_DIR}/usr/lib/libplds4.a
+
+# Build-time helpers for generating NSPR error tables, not runtime tools.
+rm -f ${STAGING_DIR}/usr/bin/compile-et.pl \
+      ${STAGING_DIR}/usr/bin/prerr.properties
+
+# Per-platform header templates; the installed Linux headers do not use them.
+rm -rf ${STAGING_DIR}/usr/include/nspr/md
+
+# Provide the pkg-config name expected by older Mozilla consumers.
+ln -sf nspr.pc ${STAGING_DIR}/usr/lib/pkgconfig/mozilla-nspr.pc
+
+install -Dm644 LICENSE ${STAGING_DIR}/usr/share/licenses/${NAME}/LICENSE'''
+
+[[output]]
+runtime_deps = ['glibc']

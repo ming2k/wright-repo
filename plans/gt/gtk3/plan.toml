@@ -1,0 +1,78 @@
+name = "gtk3"
+version = "3.24.52"
+release = 1
+description = "GTK+ 3 — legacy GIMP Toolkit 3.x series (Pure Wayland)"
+license = "LGPL-2.1-or-later"
+arch = "x86_64"
+url = "https://www.gtk.org"
+
+# atk is a hard requirement of GTK3 even with the X11 backend off: only the
+# at-spi2-atk bridge is tied to X11, while gtkaccessible/atk is unconditional.
+# at-spi2-core is the current home of atk.pc.
+link_deps = ['at-spi2-core', 'cairo', 'fribidi', 'gdk-pixbuf', 'glib', 'libepoxy', 'libxkbcommon', 'pango', 'wayland']
+build_deps = ['meson', 'ninja', 'wayland-protocols']
+
+[[sources]]
+type = "http"
+sha256 = "80931fa472a77b9a164f6740e3c0b444fac6770054632d35a7ff9d679e5e7b9f"
+url = "https://download.gnome.org/sources/gtk/3.24/gtk-${VERSION}.tar.xz"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/gtk-${VERSION}
+# --wrap-mode=nofallback: never silently build the bundled atk/fribidi/cairo
+# subproject copies, depend on the wright-provided libraries instead.
+meson setup build \
+    --prefix=/usr \
+    --buildtype=release \
+    --wrap-mode=nofallback \
+    -Dwayland_backend=true \
+    -Dx11_backend=false \
+    -Dbroadway_backend=false \
+    -Dprint_backends=file \
+    -Dcolord=no \
+    -Dcloudproviders=false \
+    -Dtracker3=false \
+    -Dprofiler=false \
+    -Dintrospection=true \
+    -Dman=false \
+    -Dgtk_doc=false \
+    -Ddemos=false \
+    -Dexamples=false \
+    -Dtests=false \
+    -Dinstalled_tests=false'''
+
+[pipeline.compile]
+script = '''
+cd source/gtk-${VERSION}
+ninja -C build -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/gtk-${VERSION}
+DESTDIR=${STAGING_DIR} ninja -C build install
+
+test -f ${STAGING_DIR}/usr/lib/pkgconfig/gtk+-3.0.pc
+test -x ${STAGING_DIR}/usr/bin/gtk-update-icon-cache'''
+
+[[output]]
+runtime_deps = ['adwaita-icon-theme', 'shared-mime-info', 'iso-codes', 'at-spi2-core', 'fribidi', 'glib', 'pango', 'cairo', 'gdk-pixbuf', 'libepoxy', 'libxkbcommon', 'wayland']
+
+[output.hooks]
+post_install = '''
+glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
+gdk-pixbuf-query-loaders --update-cache 2>/dev/null || true
+gio-querymodules /usr/lib/gtk-3.0/3.0.0/immodules 2>/dev/null || true
+gio-querymodules /usr/lib/gtk-3.0/3.0.0/printbackends 2>/dev/null || true
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+
+'''
+post_upgrade = '''
+glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
+gdk-pixbuf-query-loaders --update-cache 2>/dev/null || true
+gio-querymodules /usr/lib/gtk-3.0/3.0.0/immodules 2>/dev/null || true
+gio-querymodules /usr/lib/gtk-3.0/3.0.0/printbackends 2>/dev/null || true
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+
+'''

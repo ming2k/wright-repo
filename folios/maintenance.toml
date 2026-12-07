@@ -1,0 +1,37 @@
+[folio]
+name = "maintenance"
+version = "2026.05"
+description = "Maintenance, recovery and build toolchain"
+
+plans = [
+    # Build toolchain
+    "patch",
+    "make",
+    "m4",
+    "bc",
+    "flex",
+    "bison",
+    "binutils",
+    "gcc",
+    "gmp",
+    "mpfr",
+    "mpc",
+    "pkgconf",
+
+    # Network clients
+    "iwd",
+    "dhcpcd",
+    "openssh",
+    "rsync",
+
+    # Editors & utilities
+    "git",
+    "sudo",
+    "which",
+    "less",
+    "nano",
+    "vim",
+    "man-db",
+    "groff",
+    "texinfo",
+]

@@ -1,0 +1,16 @@
+[folio]
+name = "build-host"
+version = "2026.05"
+description = "Tooling for building Wright plans locally"
+
+plans = [
+    "autoconf",
+    "automake",
+    "libtool",
+    "gettext",
+    "perl",
+    "python",
+    "meson",
+    "ninja",
+    "cmake",
+]

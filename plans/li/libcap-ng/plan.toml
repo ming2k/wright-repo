@@ -1,0 +1,45 @@
+name = "libcap-ng"
+version = "0.9.6"
+release = 1
+description = "Alternate POSIX capabilities library making programming with capabilities easier"
+license = "LGPL-2.1-or-later"
+arch = "x86_64"
+url = "https://github.com/stevegrubb/libcap-ng"
+
+link_deps = ['glibc']
+build_deps = ['autoconf', 'automake', 'libtool']
+
+[[sources]]
+type = "http"
+sha256 = "SKIP"
+url = "https://github.com/stevegrubb/libcap-ng/archive/refs/tags/v${VERSION}.tar.gz"
+extract_to = "source"
+
+[pipeline.prepare]
+script = '''
+cd source/libcap-ng-${VERSION}
+touch NEWS
+autoreconf -fi'''
+
+[pipeline.configure]
+script = '''
+cd source/libcap-ng-${VERSION}
+./configure \
+    --prefix=/usr \
+    --sbindir=/usr/bin \
+    --disable-static \
+    --without-python \
+    --without-python3'''
+
+[pipeline.compile]
+script = '''
+cd source/libcap-ng-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/libcap-ng-${VERSION}
+make DESTDIR=${STAGING_DIR} install'''
+
+[[output]]
+runtime_deps = ['glibc']

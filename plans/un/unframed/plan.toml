@@ -1,0 +1,151 @@
+name = "unframed"
+version = "0.0.2"
+release = 1
+description = "Ultra-fast, Wayland-native image viewer (ufm) powered by the Optics graphics stack"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/ming2k/unframed"
+
+# The Optics C stack is forged here, so the toolchain needs meson + ninja, a C23
+# compiler with #embed (Optics rejects anything older than Clang 19), slangc for
+# the shader translation units, and libclang for the bindgen-based
+# optics-*-sys crates that unframed resolves from ../optics/crates.
+# binutils carries readelf for the static-link gate in staging.
+build_deps = [
+    'rust-bin', 'pkgconf', 'llvm:clang', 'binutils',
+    'meson', 'ninja', 'shader-slang >= 2026.17',
+    'wayland-protocols', 'vulkan-headers',
+]
+link_deps = [
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'wayland', 'libxkbcommon', 'systemd', 'vulkan-loader',
+    'gcc:gcc-libs', 'glibc',
+]
+
+# GitHub's tag archive, pinned by digest.
+[[sources]]
+type = "http"
+url = "https://github.com/ming2k/unframed/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "612521a089df72f1d1963ad85c98a4142b47e9b6b5bd7c7bcaea133255edd7a1"
+extract_to = "source"
+
+# unframed v0.0.2 takes the Optics Rust bindings as path dependencies
+# (`../optics/crates/optics-{app,build,gfx,ui,window}`) and its Cargo.lock
+# records those crates at v0.0.93, so the C libraries and the bindings must come
+# from this exact tree. Building them here also keeps the plan off the system
+# optics package: pre-1.0 Optics puts the full version in the SONAME, so a
+# binary built against one release never loads another
+# (optics docs/reference/api.md).
+[[sources]]
+type = "http"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.93.tar.gz"
+sha256 = "a95bc5462356bbbc597b5ce078800edaa72404e2a9a820084e41c6ad62f892ee"
+extract_to = "source"
+
+[pipeline.prepare]
+script = '''
+src="${WORKDIR}/source"
+
+# The path dependencies are relative to the unframed checkout, so the Optics
+# tree must sit at source/optics exactly; the tag archive unpacks as
+# optics-0.0.93/.
+mv "$src/optics-0.0.93" "$src/optics"
+
+# Fail fast on a layout drift in either source tree rather than deep inside
+# cargo's path resolution.
+test -d "$src/optics/crates/optics-app"
+test -d "$src/optics/crates/optics-build"
+test -f "$src/optics/libs/app/include/optics/app.h"
+'''
+
+[pipeline.configure]
+script = '''
+cd source/optics
+# Static-only release archives. Every optics-*-sys build script finds this tree
+# by walking up from its own manifest directory for libs/<component>/include/
+# optics and then reads the meson-uninstalled pkg-config files from its build/
+# directory, so neither OPTICS_SOURCE_DIR nor OPTICS_*_BUILD_DIR is needed.
+meson setup build \
+    --buildtype=release \
+    -Ddefault_library=static \
+    -Dexamples=false \
+    -Dtests=false
+'''
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target' }
+script = '''
+meson compile -C source/optics/build
+
+cd source/unframed-${VERSION}
+# OPTICS_STATIC=1 makes every optics-*-sys build script require the archives;
+# without it a host that happens to ship liboptics_*.so would be linked instead.
+OPTICS_STATIC=1 cargo build --release --locked --bins
+'''
+
+[pipeline.staging]
+script = '''
+src="${WORKDIR}/source/unframed-${VERSION}"
+bin="${WORKDIR}/target/release"
+out="${STAGING_DIR}/usr"
+
+for exe in ufm unframed ufm-msg unframed-msg; do
+    install -Dm755 "$bin/$exe" "$out/bin/$exe"
+done
+
+install -Dm644 "$src/files/unframed.desktop" \
+    "$out/share/applications/unframed.desktop"
+
+# System-wide default configuration; ufm's search order ends at
+# /etc/ufm/config (src/config.rs), and a user copy under $XDG_CONFIG_HOME wins.
+install -Dm644 "$src/files/config" "$STAGING_DIR/etc/ufm/config"
+
+# Confirm the release artifact embeds the Optics archives: a liboptics_*.so
+# NEEDED entry or any dynamic entry pointing into the forge workdir would mean
+# the binary needs a matching pre-1.0 Optics install at runtime. Run before any
+# strip step (readelf only needs the dynamic section, which strip keeps).
+dyn=$(readelf -d "$bin/ufm")
+case "$dyn" in
+*liboptics_*)
+    echo "error: $bin/ufm links Optics dynamically; expected the static archives" >&2
+    exit 1
+    ;;
+esac
+case "$dyn" in
+*"${WORKDIR}"*)
+    echo "error: $bin/ufm carries an Optics build-tree runpath" >&2
+    exit 1
+    ;;
+esac
+'''
+
+[[output]]
+description = "ufm Wayland image viewer: binaries, desktop entry, default config"
+include = [
+    "/usr/bin/ufm",
+    "/usr/bin/unframed",
+    "/usr/bin/ufm-msg",
+    "/usr/bin/unframed-msg",
+    "/usr/share/applications/unframed.desktop",
+    "/etc/ufm/config",
+]
+# Optics is statically linked into the release binary, so no optics:* runtime
+# dependency is needed. The font stack is a direct runtime dependency of
+# liboptics_text.a; Wayland, xkbcommon, the Vulkan loader, and libsystemd stay
+# dynamically linked system libraries.
+runtime_deps = [
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'wayland', 'libxkbcommon', 'systemd', 'vulkan-loader',
+    'gcc:gcc-libs', 'glibc',
+]
+
+[output.hooks]
+# Refresh the desktop database. Advisory (|| true): the tool may be absent on a
+# minimal wright-managed system.
+post_install = '''
+update-desktop-database -q /usr/share/applications 2>/dev/null || true
+'''
+post_upgrade = '''
+update-desktop-database -q /usr/share/applications 2>/dev/null || true
+'''

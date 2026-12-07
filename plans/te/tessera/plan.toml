@@ -1,0 +1,110 @@
+name = "tessera"
+version = "0.0.109"
+release = 1
+description = "Tessera Wayland compositor and desktop shell"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/atrium-desktop/tessera"
+
+build_deps = [
+    'rust-bin', 'pkgconf', 'llvm:clang',
+    'meson', 'ninja', 'shader-slang >= 2026.17',
+    # optics-sc validates every generated shader with spirv-val.
+    'spirv-tools',
+    'wayland-protocols', 'vulkan-headers',
+    # Required by librsvg-2.0.pc during pkg-config probing.
+    'gdk-pixbuf',
+]
+link_deps = [
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'librsvg >= 2.48', 'cairo', 'glib',
+    'libpng', 'libjpeg-turbo', 'libwebp',
+    'wayland', 'libxkbcommon', 'libinput', 'seatd',
+    'systemd', 'linux-pam', 'vulkan-loader',
+    'gcc:gcc-libs', 'glibc',
+]
+
+[[sources]]
+type = "http"
+url = "https://github.com/atrium-desktop/tessera/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "10919bfa7abecc050b42311212b7b0329de383f09ff7e1655bae3b8ddfe42804"
+extract_to = "source"
+
+# Build pinned Optics statically in-forge to avoid pre-1.0 SONAME runtime coupling.
+[[sources]]
+type = "http"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.100.tar.gz"
+sha256 = "082323afca28acf6c4fff38da20175166a057b9706b75c90b5800ed5ff10aceb"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.100" \
+    --buildtype=release \
+    -Ddefault_library=static \
+    -Dexamples=false \
+    -Dtests=false
+'''
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_GIT_FETCH_WITH_CLI = 'true' }
+script = '''
+meson compile -C "${WORKDIR}/optics-build"
+
+cd source/tessera-${VERSION}
+OPTICS_STATIC=1 \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.100" \
+OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
+    cargo build --locked --release \
+        -p tessera \
+        -p tessera-idle \
+        -p tessera-lock \
+        -p tessera-settings \
+        -p tessera-mcp \
+        -p tessera-network-system \
+        -p tessera-cast
+'''
+
+[pipeline.staging]
+script = '''
+cd source/tessera-${VERSION}
+
+for b in \
+    tessera tessera-idle tessera-lock tessera-settings tessera-mcp \
+    tessera-networkd tessera-cast tessera-castd; do
+    install -Dm755 "${WORKDIR}/target/release/$b" "${STAGING_DIR}/usr/bin/$b"
+done
+
+install -Dm755 system/bin/tessera-session "${STAGING_DIR}/usr/bin/tessera-session"
+install -Dm644 system/lib/systemd/user/tessera.service "${STAGING_DIR}/usr/lib/systemd/user/tessera.service"
+install -Dm644 system/lib/systemd/user/tessera-shutdown.target "${STAGING_DIR}/usr/lib/systemd/user/tessera-shutdown.target"
+install -Dm644 system/lib/systemd/system/user@.service.d/50-tessera-compositor-limits.conf "${STAGING_DIR}/usr/lib/systemd/system/user@.service.d/50-tessera-compositor-limits.conf"
+install -Dm644 system/share/applications/com.hihusky.Tessera.Settings.desktop "${STAGING_DIR}/usr/share/applications/com.hihusky.Tessera.Settings.desktop"
+install -Dm644 system/share/icons/hicolor/scalable/apps/com.hihusky.Tessera.Settings.svg "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/com.hihusky.Tessera.Settings.svg"
+install -Dm644 system/etc/pam.d/tessera-lock "${STAGING_DIR}/etc/pam.d/tessera-lock"
+install -Dm644 LICENSE "${STAGING_DIR}/usr/share/licenses/tessera/LICENSE"
+'''
+
+[[output]]
+runtime_deps = [
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'librsvg >= 2.48', 'cairo', 'glib',
+    'libpng', 'libjpeg-turbo', 'libwebp',
+    'brightnessctl', 'dbus',
+    'seatd', 'libinput', 'systemd', 'linux-pam',
+    'wayland', 'libxkbcommon', 'vulkan-loader',
+    'gcc:gcc-libs', 'glibc',
+    'bash', 'procps-ng',
+]
+backup = ["/etc/pam.d/tessera-lock"]
+
+[output.hooks]
+post_install = '''
+update-desktop-database -q /usr/share/applications 2>/dev/null || true
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+'''
+post_upgrade = '''
+update-desktop-database -q /usr/share/applications 2>/dev/null || true
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+'''

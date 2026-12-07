@@ -1,0 +1,83 @@
+name = "wpa_supplicant"
+version = "2.12"
+release = 1
+description = "WPA/WPA2/WPA3 and EAP supplicant for Wi-Fi"
+license = "BSD-3-Clause"
+arch = "x86_64"
+url = "https://w1.fi/wpa_supplicant/"
+
+link_deps = ['dbus', 'libnl', 'ncurses', 'openssl', 'readline']
+build_deps = ['pkgconf']
+
+[[sources]]
+type = "http"
+sha256 = "08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6"
+url = "https://w1.fi/releases/wpa_supplicant-${VERSION}.tar.gz"
+extract_to = "source"
+
+[options]
+ccache = true
+
+# Start from the upstream defconfig (nl80211, libnl, D-Bus control interface,
+# WPA3/SAE, OWE, DPP, AP, P2P and 802.11be are enabled there) and only turn on
+# readline for wpa_cli. EAP-SIM/AKA smart-card support is left off because
+# pcsc-lite is not part of this plan tree.
+[pipeline.prepare]
+script = '''
+cd source/wpa_supplicant-${VERSION}/wpa_supplicant
+cp defconfig .config
+sed -i 's/^#CONFIG_READLINE=y/CONFIG_READLINE=y/' .config'''
+
+[pipeline.compile]
+script = '''
+cd source/wpa_supplicant-${VERSION}/wpa_supplicant
+make -j$(nproc) BINDIR=/usr/bin LIBDIR=/usr/lib'''
+
+[pipeline.check]
+script = '''
+cd source/wpa_supplicant-${VERSION}/wpa_supplicant
+./wpa_supplicant -v | grep -F "v${VERSION}"
+./wpa_cli -v | grep -F "v${VERSION}"'''
+
+[pipeline.staging]
+script = '''
+cd source/wpa_supplicant-${VERSION}/wpa_supplicant
+make DESTDIR=${STAGING_DIR} BINDIR=/usr/bin LIBDIR=/usr/lib install
+
+# Upstream's install target only covers the binaries; ship the D-Bus and
+# systemd integration plus the prebuilt man pages explicitly.
+install -Dm644 dbus/fi.w1.wpa_supplicant1.service \
+    ${STAGING_DIR}/usr/share/dbus-1/system-services/fi.w1.wpa_supplicant1.service
+install -Dm644 dbus/dbus-wpa_supplicant.conf \
+    ${STAGING_DIR}/usr/share/dbus-1/system.d/wpa_supplicant.conf
+
+install -Dm644 systemd/wpa_supplicant.service \
+    ${STAGING_DIR}/usr/lib/systemd/system/wpa_supplicant.service
+install -Dm644 systemd/wpa_supplicant@.service \
+    ${STAGING_DIR}/usr/lib/systemd/system/wpa_supplicant@.service
+install -Dm644 systemd/wpa_supplicant-nl80211@.service \
+    ${STAGING_DIR}/usr/lib/systemd/system/wpa_supplicant-nl80211@.service
+install -Dm644 systemd/wpa_supplicant-wired@.service \
+    ${STAGING_DIR}/usr/lib/systemd/system/wpa_supplicant-wired@.service
+
+install -dm755 ${STAGING_DIR}/etc/wpa_supplicant
+
+install -Dm644 doc/docbook/wpa_supplicant.conf.5 \
+    ${STAGING_DIR}/usr/share/man/man5/wpa_supplicant.conf.5
+for m in wpa_supplicant wpa_cli wpa_passphrase wpa_background; do
+    install -Dm644 doc/docbook/${m}.8 ${STAGING_DIR}/usr/share/man/man8/${m}.8
+done
+
+install -Dm644 wpa_supplicant.conf \
+    ${STAGING_DIR}/usr/share/doc/wpa_supplicant/wpa_supplicant.conf
+install -Dm644 README ${STAGING_DIR}/usr/share/doc/wpa_supplicant/README
+install -Dm644 ../COPYING ${STAGING_DIR}/usr/share/licenses/wpa_supplicant/COPYING'''
+
+[[output]]
+runtime_deps = ['dbus', 'libnl', 'ncurses', 'openssl', 'readline']
+
+[output.hooks]
+post_install = "systemctl daemon-reload 2>/dev/null || true"
+post_upgrade = "systemctl daemon-reload 2>/dev/null || true"
+pre_remove = "systemctl disable --now wpa_supplicant.service 2>/dev/null || true"
+post_remove = "systemctl daemon-reload 2>/dev/null || true"

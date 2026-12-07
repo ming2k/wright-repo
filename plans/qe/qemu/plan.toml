@@ -1,0 +1,53 @@
+name = "qemu"
+version = "11.1.3"
+release = 1
+description = "Machine emulator and virtualizer"
+license = "GPL-2.0-or-later"
+arch = "x86_64"
+url = "https://www.qemu.org/"
+
+link_deps = ['glib', 'pixman', 'zlib', 'libslirp', 'dtc', 'libcap-ng', 'attr', 'ncurses']
+build_deps = ['python', 'ninja']
+
+[[sources]]
+type = "http"
+sha256 = "SKIP"
+url = "https://download.qemu.org/qemu-${VERSION}.tar.xz"
+extract_to = "source"
+
+[options]
+timeout = 14400
+
+[pipeline.configure]
+script = '''
+cd source/qemu-${VERSION}
+./configure \
+    --prefix=/usr \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --target-list=x86_64-softmmu,aarch64-softmmu,riscv64-softmmu,x86_64-linux-user \
+    --python=/usr/bin/python3 \
+    --disable-download \
+    --enable-kvm \
+    --enable-virtfs \
+    --enable-fdt=system \
+    --enable-curses \
+    --enable-vnc \
+    --audio-drv-list= \
+    --enable-slirp \
+    --disable-spice \
+    --disable-docs \
+    --disable-werror'''
+
+[pipeline.compile]
+script = '''
+cd source/qemu-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/qemu-${VERSION}
+make DESTDIR=${STAGING_DIR} install'''
+
+[[output]]
+runtime_deps = ['seabios', 'edk2-ovmf', 'glib', 'pixman', 'zlib', 'libslirp', 'dtc', 'libcap-ng', 'attr', 'ncurses']

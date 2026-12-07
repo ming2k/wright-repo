@@ -1,0 +1,23 @@
+[folio]
+name = "desktop"
+version = "2026.05"
+description = "Wayland desktop environment for Theseus Linux"
+
+plans = [
+    "wayland",
+    "wayland-protocols",
+    "wlroots",
+    "swayidle",
+    "swaylock",
+    "foot",
+    "mesa",
+    "pipewire",
+    "wireplumber",
+    "vulkan-loader",
+]
+
+[[hook]]
+stage = "post-launch"
+script = """
+systemctl enable --global pipewire wireplumber
+"""

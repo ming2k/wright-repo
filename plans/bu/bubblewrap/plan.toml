@@ -1,0 +1,37 @@
+name = "bubblewrap"
+version = "0.13.1"
+release = 1
+description = "Unprivileged sandboxing tool"
+license = "LGPL-2.0-or-later"
+arch = "x86_64"
+url = "https://github.com/containers/bubblewrap"
+
+link_deps = ['libcap', 'libseccomp']
+build_deps = ['meson', 'ninja']
+
+[[sources]]
+type = "http"
+sha256 = "0e85c8702248b8dd64144f594147553650cdd0e4c951690345faace79c217c4d"
+url = "https://github.com/containers/bubblewrap/releases/download/v${VERSION}/bubblewrap-${VERSION}.tar.xz"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/bubblewrap-${VERSION}
+meson setup build      \
+--prefix=/usr          \
+--buildtype=release    \
+-D tests=false'''
+
+[pipeline.compile]
+script = '''
+cd source/bubblewrap-${VERSION}
+ninja -C build -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/bubblewrap-${VERSION}
+DESTDIR=${STAGING_DIR} ninja -C build install'''
+
+[[output]]
+runtime_deps = ['libcap', 'libseccomp']

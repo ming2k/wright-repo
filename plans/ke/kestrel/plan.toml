@@ -1,0 +1,103 @@
+name = "kestrel"
+version = "0.0.3"
+release = 1
+description = "Control-plane orchestrator for Linux wireless networking"
+license = "LGPL-2.1-or-later"
+arch = "x86_64"
+url = "https://github.com/ming2k/kestrel"
+
+# Pure-Rust workspace: zbus speaks D-Bus directly, so no libdbus or systemd
+# development headers are needed at build time. rust-toolchain.toml pins
+# 1.100.0 for rustup users; cargo ignores that file here, the workspace MSRV
+# is 1.89, and rust-bin's 1.99.1 satisfies it.
+build_deps = ['rust-bin']
+link_deps = ['gcc:gcc-libs', 'glibc']
+
+# GitHub's tag archive, pinned by digest. The repository itself is
+# https://github.com/ming2k/kestrel (git@github.com:ming2k/kestrel.git).
+[[sources]]
+type = "http"
+url = "https://github.com/ming2k/kestrel/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "7c58d7e051a6d459d9243b409da16baae076af6219f77f31ccb026b9c65b0666"
+extract_to = "source"
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target' }
+script = '''
+cd source/kestrel-${VERSION}
+cargo build --locked --release -p kestrel-daemon -p kestrel-cli'''
+
+# kestrel-model and kestrel-machines are sans-IO (no async, no D-Bus), so their
+# unit and proptest suites are hermetic and cover the station, P2P, and hotspot
+# state machines. kestrel-cli's unit tests cover command parsing and the local
+# authorization preflight without touching a bus. The D-Bus adapter suites need
+# a private dbus-daemon and the e2e lab needs user/network namespaces, so
+# neither belongs in the package check. Binary version probes prove both
+# deliverables link and start.
+[pipeline.check]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target' }
+script = '''
+cd source/kestrel-${VERSION}
+cargo test --locked -p kestrel-model -p kestrel-machines -p kestrel-cli
+"${WORKDIR}/target/release/kestrel" --version | grep -F "${VERSION}"
+"${WORKDIR}/target/release/kestrel-daemon" --version | grep -F "${VERSION}"'''
+
+# Upstream's install target lays out the binaries, the hardened systemd unit,
+# tmpfiles snippet, D-Bus policy and activation file, polkit actions, the
+# example configuration, and the documentation tree. Every dependency was
+# fetched and built in `compile`, so keep the packaging stage offline.
+[pipeline.staging]
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_OFFLINE = 'true' }
+script = '''
+cd source/kestrel-${VERSION}
+make install PREFIX=/usr DESTDIR="${STAGING_DIR}"
+
+test -x "${STAGING_DIR}/usr/bin/kestrel"
+test -x "${STAGING_DIR}/usr/libexec/kestrel-daemon"
+test -f "${STAGING_DIR}/usr/lib/systemd/system/kestrel.service"
+test -f "${STAGING_DIR}/usr/lib/tmpfiles.d/kestrel.conf"
+test -f "${STAGING_DIR}/usr/share/dbus-1/system.d/com.hihusky.Kestrel.conf"
+test -f "${STAGING_DIR}/usr/share/dbus-1/system-services/com.hihusky.Kestrel.service"
+test -f "${STAGING_DIR}/usr/share/polkit-1/actions/com.hihusky.kestrel.policy"
+test -f "${STAGING_DIR}/etc/kestrel/kestrel.toml.example"'''
+
+[[output]]
+# The daemon drives systemd-networkd over D-Bus, owns com.hihusky.Kestrel on
+# the system bus (polkit or bus policy authorizes callers), and seals saved
+# credentials with systemd-creds. wpa_supplicant is the default L2 backend;
+# iwd is a supported alternative but the two are mutually exclusive, so it is
+# intentionally not a hard dependency. NetworkManager/connman conflict with
+# the unit and must not run alongside it.
+runtime_deps = [
+    'dbus',
+    'gcc:gcc-libs',
+    'glibc',
+    'polkit',
+    'systemd',
+    'systemd:systemd-networkd',
+    'systemd:systemd-resolved',
+    'wpa_supplicant',
+]
+
+[output.hooks]
+# Ship the unit but leave enablement to the deployment layer: starting Kestrel
+# takes over every wireless interface from NetworkManager/iwd and expects
+# systemd-networkd and systemd-resolved to be up.
+post_install = '''
+systemd-tmpfiles --create kestrel.conf 2>/dev/null || true
+systemctl daemon-reload 2>/dev/null || true
+systemctl reload dbus 2>/dev/null || true
+echo ":: Kestrel expects systemd-networkd and systemd-resolved to be running."
+echo ":: Create the credential host key once with: systemd-creds setup"
+echo ":: Do not run Kestrel alongside NetworkManager or connman."
+echo ":: Enable it with: systemctl enable --now kestrel.service"
+'''
+post_upgrade = '''
+systemd-tmpfiles --create kestrel.conf 2>/dev/null || true
+systemctl daemon-reload 2>/dev/null || true
+systemctl reload dbus 2>/dev/null || true
+'''
+pre_remove = "systemctl disable --now kestrel.service 2>/dev/null || true"
+post_remove = "systemctl daemon-reload 2>/dev/null || true"

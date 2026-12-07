@@ -1,0 +1,144 @@
+name = "daer"
+version = "0.1.4"
+release = 1
+description = "eBPF transparent proxy for Linux with a Rust userspace"
+license = "AGPL-3.0-only"
+arch = "x86_64"
+url = "https://github.com/ming2k/daer"
+
+build_deps = [
+    "rust-bin",
+    "llvm:clang",
+    "cmake",
+    "git",
+]
+link_deps = [
+    "gcc:gcc-libs",
+    "glibc",
+]
+
+[[sources]]
+type = "http"
+# Digest of the release tarball built from tag v${VERSION}, computed with the recipe the
+# archive URL resolves to:
+#   git archive --format=tar --prefix=daer-${VERSION}/ v${VERSION} \
+#       | gzip -6 -n | sha256sum
+#
+# `packaging/` is excluded from the archive by `.gitattributes` (`export-ignore`), so the plan
+# that pins this digest is not hashed by it. The value cannot live in the project tree:
+# `git archive` embeds the commit SHA in the archive's pax header, so committing a digest
+# would change the commit, the header, and therefore the archive it describes.
+sha256 = "14c70191191aa250dc14b1319f654f07de04fd05c97b0e82fdadd22ecff3b7ea"
+url = "https://github.com/ming2k/daer/archive/refs/tags/v${VERSION}.tar.gz"
+extract_to = "source"
+
+[pipeline.compile]
+isolation = "relaxed"
+script = '''
+cd source/daer-${VERSION}
+export CARGO_HOME="${WORKDIR}/.cargo"
+
+# Compile eBPF C datapath into target/ebpf/datapath.bpf.o.
+#
+# `xtask ebpf` regenerates the kernel ABI from ebpf/abi.toml before it compiles, so this
+# step is what makes the object buildable at all. The generated files are tracked (ADR-0021,
+# amended), and regenerating anyway is deliberate: it means a hand-edited header cannot
+# survive a package build unnoticed.
+cargo run --locked --package xtask -- ebpf
+
+# Compile the userspace binaries: the daemon and the rule-artifact producer.
+#
+# The workspace root is itself the `daer-tests` package, so a bare `cargo build --release`
+# builds only that test harness. Name the two production packages explicitly, as CI does.
+cargo build --release --locked -p daer-cli -p daer-drb --bins
+
+# The plan version, the source tag, and the produced binaries must name the same release.
+test "$(./target/release/daer --version)" = "daer ${VERSION}"
+test "$(./target/release/daer-drb --version)" = "daer-drb ${VERSION}"
+
+# The unprivileged gate (ADR-0029): the object must be one `daer check` accepts before
+# anything is packaged, and if it is not, no archive is produced.
+#
+# The configuration is written here rather than taken from daer.example.toml on purpose.
+# That file's `[[rule-set]]` templates are `http` sources, so checking it needs the network
+# and a published artifact to exist — a gate that then fails for reasons that have nothing to
+# do with the object it claims to validate. This mirrors `cargo xtask preflight`, which writes
+# the same minimal file for the same reason.
+cat > packaging-check.toml << 'EOF'
+schema = 6
+
+wan-interface = "auto"
+EOF
+./target/release/daer check --config packaging-check.toml --object target/ebpf/datapath.bpf.o'''
+
+[pipeline.staging]
+script = '''
+cd source/daer-${VERSION}
+
+# The daemon, rule producer, datapath object and systemd unit are one install set.
+# `cargo xtask install` is its single definition; the package build calls it instead of
+# restating the file list, so a binary that drops out of the set fails here too.
+#
+# `daer-drb` is shipped because operators compile their own `.rules` into `.drb`. The
+# daemon never links it — `tests/integration/cli_surface.rs` asserts that closure.
+./target/debug/xtask install --prefix /usr --destdir "${STAGING_DIR}"
+
+# Configuration files
+install -dm755 ${STAGING_DIR}/etc/daer
+install -Dm644 daer.example.toml ${STAGING_DIR}/etc/daer/example.toml
+cat << 'EOF' > ${STAGING_DIR}/etc/daer/config.toml
+# daer transparent proxy configuration
+# See /etc/daer/example.toml for reference documentation.
+
+schema = 6
+
+wan-interface = "auto"
+EOF
+chmod 0640 ${STAGING_DIR}/etc/daer/config.toml
+
+# JSON schema definition
+install -Dm644 daer.schema.json ${STAGING_DIR}/usr/share/daer/daer.schema.json
+
+# Persistent operator-managed rule sets. The directory is intentionally empty: the package
+# ships no rules. The daemon reads only the paths declared in [[rule-set]].
+install -dm755 ${STAGING_DIR}/var/lib/daer/rules
+
+# Validate the object as installed, not as built (ADR-0029). The path below is the one the
+# service unit passes to `daer run`, so this asserts what will actually be loaded — a stale or
+# drifted object is rejected here instead of crash-looping under systemd. This is the only
+# place the packaged artifact is checked before it reaches a machine.
+${STAGING_DIR}/usr/bin/daer check \
+    --config ${STAGING_DIR}/etc/daer/config.toml \
+    --object ${STAGING_DIR}/usr/lib/daer/datapath.bpf.o'''
+
+[[output]]
+# `ip` creates the veth pair and configures the private ingress namespace; `kill` is what the
+# unit's ExecReload invokes; the TLS/DoH paths read the platform trust store. None of these are
+# linked into the binaries, so they have to be named here.
+runtime_deps = ["ca-certificates", "iproute2", "util-linux"]
+backup = ["/etc/daer/config.toml"]
+
+[output.hooks]
+post_install = '''
+# A pre-TCX installation may have installed these manually; a package cannot own
+# or remove files it did not create. Remove them explicitly during upgrade.
+rm -f /usr/bin/daer-cleanup /usr/lib/daer/datapath.o 2>/dev/null || true
+# Existing artifacts from an older build may predate the explicit 0600/0700
+# modes. Tighten them on upgrade; do not touch operator-managed rule sets.
+chmod -R go-rwx /run/daer /var/lib/daer/incidents /etc/daer/persist.d 2>/dev/null || true
+systemctl daemon-reload 2>/dev/null || true
+echo ":: Configure daer in /etc/daer/config.toml"
+echo ":: Put local .drb/.rules files in /var/lib/daer/rules"
+echo ":: Runtime election control is root-only by default; see the deployment guide for opt-in daer-admin delegation"
+echo ":: Host forwarding sysctls are prerequisites; verify with: daer check --host -c /etc/daer/config.toml"
+echo ":: Ensure permissions are restricted: chmod 0640 /etc/daer/config.toml"
+echo ":: Enable service with: systemctl enable --now daer.service"'''
+post_upgrade = '''
+rm -f /usr/bin/daer-cleanup /usr/lib/daer/datapath.o 2>/dev/null || true
+chmod -R go-rwx /run/daer /var/lib/daer/incidents /etc/daer/persist.d 2>/dev/null || true
+systemctl daemon-reload 2>/dev/null || true
+echo ":: Verify /etc/daer/config.toml with: daer check --host -c /etc/daer/config.toml"'''
+pre_remove = "systemctl disable --now daer.service 2>/dev/null || true"
+post_remove = '''
+rm -f /usr/bin/daer-cleanup /usr/lib/daer/datapath.o 2>/dev/null || true
+systemctl daemon-reload 2>/dev/null || true'''

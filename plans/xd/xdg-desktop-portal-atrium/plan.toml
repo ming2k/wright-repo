@@ -1,0 +1,140 @@
+name = "xdg-desktop-portal-atrium"
+version = "0.0.40"
+release = 1
+description = "XDG Desktop Portal backend for the Atrium / Tessera desktop"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/atrium-desktop/xdg-desktop-portal-atrium"
+
+build_deps = ['rust-bin', 'pkgconf', 'llvm:clang']
+link_deps = [
+    'pipewire >= 0.3',
+    'gcc:gcc-libs', 'glibc',
+]
+
+[[sources]]
+type = "http"
+url = "https://github.com/atrium-desktop/xdg-desktop-portal-atrium/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "0011f05c9802ba1ff1293b7a4b4335dd606ba39ae2a86815e0439f028c05353d"
+extract_to = "source"
+
+[[sources]]
+type = "local"
+path = "xdg-desktop-portal-atrium.service"
+
+[pipeline.configure]
+script = '''
+cd source/xdg-desktop-portal-atrium-${VERSION}
+# A local .cargo/config.toml must never be present in the release source.
+test ! -e .cargo/config.toml
+'''
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_GIT_FETCH_WITH_CLI = 'true' }
+script = '''
+cd source/xdg-desktop-portal-atrium-${VERSION}
+cargo build --locked --release -p xdg-desktop-portal-atrium
+'''
+
+[pipeline.staging]
+script = '''
+src="${WORKDIR}/source/xdg-desktop-portal-atrium-${VERSION}"
+bin="${WORKDIR}/target/release"
+out="${STAGING_DIR}/usr"
+
+install -Dm755 "$bin/xdg-desktop-portal-atrium" \
+    "$out/libexec/xdg-desktop-portal-atrium"
+
+sed "s|@libexecdir@|/usr/libexec|" \
+    "$src/contrib/dbus-1/services/org.freedesktop.impl.portal.desktop.atrium.service.in" \
+    > "${WORKDIR}/org.freedesktop.impl.portal.desktop.atrium.service"
+if ! grep -q '^SystemdService=' "${WORKDIR}/org.freedesktop.impl.portal.desktop.atrium.service"; then
+    printf 'SystemdService=xdg-desktop-portal-atrium.service\n' \
+        >> "${WORKDIR}/org.freedesktop.impl.portal.desktop.atrium.service"
+fi
+install -Dm644 "${WORKDIR}/org.freedesktop.impl.portal.desktop.atrium.service" \
+    "$out/share/dbus-1/services/org.freedesktop.impl.portal.desktop.atrium.service"
+
+install -Dm644 "${WORKDIR}/xdg-desktop-portal-atrium.service" \
+    "$out/lib/systemd/user/xdg-desktop-portal-atrium.service"
+
+install -Dm644 "$src/contrib/xdg-desktop-portal/portals/atrium.portal" \
+    "$out/share/xdg-desktop-portal/portals/atrium.portal"
+install -Dm644 "$src/contrib/xdg-desktop-portal/tessera-portals.conf" \
+    "$out/share/xdg-desktop-portal/tessera-portals.conf"
+install -Dm644 "$src/contrib/xdg-desktop-portal/atrium-portals.conf" \
+    "$out/share/xdg-desktop-portal/atrium-portals.conf"
+
+install -Dm644 "$src/LICENSE" \
+    "$out/share/licenses/xdg-desktop-portal-atrium/LICENSE"
+'''
+
+[[output]]
+runtime_deps = [
+    'tessera >= 0.0.57',
+    'arca >= 0.2.18',
+    'sigil >= 1.4.3',
+    'pipewire >= 0.3',
+    'xdg-desktop-portal', 'xdg-utils',
+    'gcc:gcc-libs', 'glibc',
+]
+
+[output.hooks]
+post_install = '''
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    for run_dir in /run/user/*; do
+        [ -S "$run_dir/bus" ] || continue
+        uid=${run_dir##*/}
+        systemctl is-active --quiet "user@${uid}.service" 2>/dev/null || continue
+        systemctl --user -M "${uid}@" daemon-reload 2>/dev/null || true
+        systemctl --user -M "${uid}@" reload dbus.service 2>/dev/null || true
+        systemctl --user -M "${uid}@" try-restart xdg-desktop-portal.service 2>/dev/null || true
+        home=$(getent passwd "$uid" 2>/dev/null | cut -d: -f6 || true)
+        if [ -n "$home" ] && [ -e "$home/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.atrium.service" ]; then
+            echo "WARNING: $home/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.atrium.service shadows the packaged D-Bus service"
+        fi
+    done
+fi
+'''
+post_upgrade = '''
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    for run_dir in /run/user/*; do
+        [ -S "$run_dir/bus" ] || continue
+        uid=${run_dir##*/}
+        systemctl is-active --quiet "user@${uid}.service" 2>/dev/null || continue
+        systemctl --user -M "${uid}@" daemon-reload 2>/dev/null || true
+        systemctl --user -M "${uid}@" reload dbus.service 2>/dev/null || true
+        systemctl --user -M "${uid}@" stop 'dbus-*-org.freedesktop.impl.portal.desktop.atrium@*.service' 2>/dev/null || true
+        systemctl --user -M "${uid}@" stop xdg-desktop-portal-atrium.service 2>/dev/null || true
+        systemctl --user -M "${uid}@" try-restart xdg-desktop-portal.service 2>/dev/null || true
+        home=$(getent passwd "$uid" 2>/dev/null | cut -d: -f6 || true)
+        if [ -n "$home" ] && [ -e "$home/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.atrium.service" ]; then
+            echo "WARNING: $home/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.atrium.service shadows the packaged D-Bus service"
+        fi
+    done
+fi
+'''
+pre_remove = '''
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    for run_dir in /run/user/*; do
+        [ -S "$run_dir/bus" ] || continue
+        uid=${run_dir##*/}
+        systemctl is-active --quiet "user@${uid}.service" 2>/dev/null || continue
+        systemctl --user -M "${uid}@" stop 'dbus-*-org.freedesktop.impl.portal.desktop.atrium@*.service' 2>/dev/null || true
+        systemctl --user -M "${uid}@" stop xdg-desktop-portal-atrium.service 2>/dev/null || true
+    done
+fi
+'''
+post_remove = '''
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    for run_dir in /run/user/*; do
+        [ -S "$run_dir/bus" ] || continue
+        uid=${run_dir##*/}
+        systemctl is-active --quiet "user@${uid}.service" 2>/dev/null || continue
+        systemctl --user -M "${uid}@" daemon-reload 2>/dev/null || true
+        systemctl --user -M "${uid}@" reload dbus.service 2>/dev/null || true
+        systemctl --user -M "${uid}@" try-restart xdg-desktop-portal.service 2>/dev/null || true
+    done
+fi
+'''
