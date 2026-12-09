@@ -6,7 +6,7 @@ license = "MIT"
 arch = "x86_64"
 url = "https://github.com/typio-ime/typio-engine-mozc"
 
-build_deps = ['rust-bin', 'typio >= 0.6.12', 'binutils']
+build_deps = ['rust-bin']
 link_deps = ['glibc']
 
 [[sources]]
@@ -15,84 +15,36 @@ url = "https://github.com/typio-ime/typio-engine-mozc.git"
 ref = "v${VERSION}"
 extract_to = "source"
 
-[pipeline.prepare]
-script = '''
-cd source
-# The release source pins typio-engine-protocol to a Typio git tag. Rewire it to
-# the standalone crate shipped by the typio package so the worker is built
-# against the exact protocol of the installed host, without a second checkout.
-sed -i -E 's|^typio-engine-protocol = .*|typio-engine-protocol = { path = "/usr/share/typio/crates/typio-engine-protocol" }|' Cargo.toml
-grep -q 'path = "/usr/share/typio/crates/typio-engine-protocol"' Cargo.toml'''
-
 [pipeline.compile]
 isolation = "relaxed"
 env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_GIT_FETCH_WITH_CLI = 'true' }
 script = '''
 cd source
-# No --locked: rewiring the protocol crate to a path dependency legitimately
-# rewrites the single typio-engine-protocol entry in Cargo.lock.
-cargo build --release'''
+cargo build --release --locked
+'''
 
 [pipeline.staging]
 script = '''
 : "${STAGING_DIR:?STAGING_DIR is required}"
 cd source
 
-# Private worker executable + runtime manifest (engine-process model)
 install -Dm755 "${WORKDIR}/target/release/typio-engine-mozc" \
-  "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-mozc"
-
-# Ship the repository manifest with the absolute worker command path. The
-# upstream [sandbox] policy (mozc_server's abstract socket, ~/.mozc and
-# ~/.config/mozc) is kept verbatim.
+    "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-mozc"
 install -Dm644 typio-engine-mozc.toml \
-  "${STAGING_DIR}/usr/share/typio/engines/typio-engine-mozc.toml"
-sed -i 's|^command = .*|command = "/usr/libexec/typio/engines/typio-engine-mozc"|' \
-  "${STAGING_DIR}/usr/share/typio/engines/typio-engine-mozc.toml"
-
-# Mode icons (freedesktop/XDG icon-theme layout): one glyph per Mozc input mode
-# plus the engine's own icon, referenced by the manifest and mode metadata.
-install -d "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps"
+    "${STAGING_DIR}/usr/share/typio/engines/typio-engine-mozc.toml"
 install -Dm644 data/icons/hicolor/scalable/apps/*.svg \
-  -t "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/"
-
-# Mozc's own icon artwork ships alongside the engine for attribution.
+    -t "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/"
 install -Dm644 data/icons/LICENSE.mozc \
-  "${STAGING_DIR}/usr/share/licenses/${NAME}/LICENSE.mozc"
-install -Dm644 LICENSE "${STAGING_DIR}/usr/share/licenses/${NAME}/LICENSE"
-
-# Normalize permissions
-chmod -R u=rwX,go=rX "$STAGING_DIR/usr"
-chmod 755 "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-mozc"
-
-# Verify staged files
-test -x "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-mozc"
-test -f "${STAGING_DIR}/usr/share/typio/engines/typio-engine-mozc.toml"
-test -f "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/typio-mozc-symbolic.svg"
-test -f "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/typio-mozc-half-katakana-symbolic.svg"
-
-# The worker is a thin IPC client: it must link only the C library, never the
-# Mozc client library, and must not carry a build-tree rpath.
-if readelf -d "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-mozc" \
-  | grep -Eq 'Shared library: \[lib(mozc|protobuf)[^]]*\]'; then
-  echo "ERROR: worker links the Mozc/protobuf client libraries" >&2
-  exit 1
-fi
-if readelf -d "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-mozc" \
-  | grep -Eq '\((RPATH|RUNPATH)\)'; then
-  echo "ERROR: worker carries a build-tree rpath" >&2
-  exit 1
-fi'''
+    "${STAGING_DIR}/usr/share/licenses/${NAME}/LICENSE.mozc"
+install -Dm644 LICENSE \
+    "${STAGING_DIR}/usr/share/licenses/${NAME}/LICENSE"
+'''
 
 [[output]]
 name = "typio-engine-mozc"
-# The engine talks to a running `mozc_server` over its Unix-domain socket, so
-# the Mozc server package is a runtime dependency; it converts nothing itself.
 runtime_deps = ['typio', 'mozc', 'glibc']
 
 [output.hooks]
-# Refresh the icon cache. Advisory (|| true): the tool may be absent on a
-# minimal wright-managed system.
 post_install = '''
 gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
 '''

@@ -1,0 +1,55 @@
+name = "libppd"
+version = "2.1.1"
+release = 1
+description = "OpenPrinting legacy PPD file support library for CUPS 2.x filters"
+license = "Apache-2.0 WITH LLVM-exception"
+arch = "x86_64"
+url = "https://github.com/OpenPrinting/libppd"
+
+link_deps = ['cups:libcups', 'glibc', 'libcupsfilters']
+build_deps = ['gettext', 'pkgconf']
+
+[[sources]]
+type = "http"
+sha256 = "3fa341cc03964046d2bf6b161d80c1b4b2e20609f38d860bcaa11cb70c1285e4"
+url = "https://github.com/OpenPrinting/libppd/releases/download/${VERSION}/libppd-${VERSION}.tar.xz"
+extract_to = "source"
+
+[options]
+ccache = true
+
+[pipeline.configure]
+script = '''
+cd source/libppd-${VERSION}
+./configure \
+    --prefix=/usr \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --disable-static \
+    --disable-ghostscript \
+    --disable-mutool \
+    --disable-acroread \
+    --with-cups-rundir=/run/cups \
+    --with-pdftops=pdftops \
+    --with-pdftops-path=/usr/bin/pdftops \
+    --with-pdftocairo-path=/usr/bin/pdftocairo \
+    --with-ippfind-path=/usr/bin/ippfind'''
+
+[pipeline.compile]
+script = '''
+cd source/libppd-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.check]
+script = '''
+cd source/libppd-${VERSION}
+test -e .libs/libppd.so.2'''
+
+[pipeline.staging]
+script = '''
+cd source/libppd-${VERSION}
+make DESTDIR=${STAGING_DIR} install
+find ${STAGING_DIR}/usr/lib -name '*.la' -delete'''
+
+[[output]]
+runtime_deps = ['cups:libcups', 'glibc', 'libcupsfilters', 'poppler']

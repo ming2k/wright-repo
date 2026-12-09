@@ -5,7 +5,7 @@ A Wright (source-based, sandboxed package manager) build plan for **unframed**
 graphics stack (`optics-app` + `optics-window` + `optics-ui` + `optics-gfx`).
 
 - Source repository: <https://github.com/ming2k/unframed>
-- Upstream release: `v0.0.2` (tag `86e7d96…`)
+- Upstream release: `v0.0.3` (tag `38db13f…`)
 - License: MIT
 
 ---
@@ -14,8 +14,8 @@ graphics stack (`optics-app` + `optics-window` + `optics-ui` + `optics-gfx`).
 
 ### What this plan does
 
-- Fetches the published `unframed v0.0.2` source from GitHub and the pinned
-  `optics v0.0.93` tree it resolves its Rust dependencies from.
+- Fetches the published `unframed v0.0.3` source from GitHub and the pinned
+  `optics v0.0.104` tree matching its `Cargo.toml` / `Cargo.lock`.
 - Forges the Optics C stack in-forge and links it **statically** into the
   shipped binaries.
 - Builds the four binaries with `cargo build --release --locked --bins`:
@@ -42,30 +42,21 @@ graphics stack (`optics-app` + `optics-window` + `optics-ui` + `optics-gfx`).
 
 ## 2. Why unframed pins its own Optics tree
 
-`Cargo.toml` in `v0.0.2` resolves Optics as **path dependencies**:
+`Cargo.toml` in `v0.0.3` pins Optics via a git dependency with static linkage
+enabled by default:
 
 ```toml
-optics-app    = { path = "../optics/crates/optics-app" }
-optics-gfx    = { path = "../optics/crates/optics-gfx" }
-optics-ui     = { path = "../optics/crates/optics-ui" }
-optics-window = { path = "../optics/crates/optics-window" }
-optics-build  = { path = "../optics/crates/optics-build" }   # build-dependency
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.104", features = ["static"] }
 ```
 
-Two consequences the plan has to honour:
+`Cargo.lock` records the Optics crates at `0.0.104`; the C libraries must be
+that same release. Pre-1.0 Optics bakes the **full version into the SONAME**
+(`liboptics_gfx.so.0.0.104`), so mixing the system `optics` package with these
+bindings cannot work.
 
-1. **Directory layout.** The dependencies are resolved relative to the unframed
-   checkout, so the Optics tree must be at `source/optics` — not
-   `source/optics-0.0.93`. The tag archive unpacks as `optics-0.0.93/`, hence
-   the `mv` in `[pipeline.prepare]`.
-2. **One version, both layers.** `Cargo.lock` records the Optics crates at
-   `0.0.93`; the C libraries must be that same release. Pre-1.0 Optics bakes the
-   **full version into the SONAME** (`liboptics_gfx.so.0.0.93`), so a binary
-   built against one release refuses to load another — mixing the system
-   `optics` package with these bindings cannot work.
-
-Because the plan forges the pinned tree anyway, it links the archives
-statically. The shipped binaries then carry no `liboptics_*` runtime
+Because the plan forges the pinned `optics v0.0.104` tree in-forge and passes
+`OPTICS_SOURCE_DIR` / `OPTICS_BUILD_DIR` with `OPTICS_STATIC=1`, it links the
+archives statically. The shipped binaries then carry no `liboptics_*` runtime
 dependency at all, which is also why there is no `optics:*` entry in
 `runtime_deps`.
 
@@ -74,15 +65,15 @@ dependency at all, which is also why there is no `optics:*` entry in
 ## 3. Version Pinning & Sources
 
 ```toml
-version = "0.0.2"
+version = "0.0.3"
 
 # unframed tag archive
 url    = "https://github.com/ming2k/unframed/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "612521a089df72f1d1963ad85c98a4142b47e9b6b5bd7c7bcaea133255edd7a1"
+sha256 = "d7fb6a0b9c6e98d5b84bd53ce472d4298e6f279e9f91ab48b4b415599c6ab1a0"
 
-# the tree unframed's Cargo.lock resolves
-url    = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.93.tar.gz"
-sha256 = "a95bc5462356bbbc597b5ce078800edaa72404e2a9a820084e41c6ad62f892ee"
+# the Optics C source matching unframed's Cargo.toml / Cargo.lock
+url    = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.104.tar.gz"
+sha256 = "ed9f81797984c7680795f9ac4e43ebf70f793304d7cebe37ac0bbd4926814283"
 ```
 
 Both sources are pinned by digest; there is no `sha256 = "SKIP"` left. The
@@ -96,8 +87,8 @@ the lockfile and this pin in lockstep.
 
 ```toml
 build_deps = [
-    'rust-bin', 'pkgconf', 'llvm:clang', 'binutils',
-    'meson', 'ninja', 'shader-slang >= 2026.17',
+    'rust-bin', 'pkgconf', 'llvm:clang', 'git', 'binutils',
+    'meson', 'ninja', 'shader-slang >= 2026.17', 'spirv-tools',
     'wayland-protocols', 'vulkan-headers',
 ]
 link_deps = [
@@ -116,8 +107,11 @@ Why each:
   C23 `#embed` (Clang ≥ 19), and the `optics-*-sys` crates run **bindgen**,
   which needs `libclang`.
 - **`meson`/`ninja`** — Optics' build system (`meson_version >= 1.8.0`).
-- **`shader-slang >= 2026.17`** — Optics compiles its `.slang` shaders with
-  `slangc` (`-target spirv`) at build time.
+- **`shader-slang >= 2026.17` / `spirv-tools`** — Optics compiles its `.slang`
+  shaders with `slangc` (`-target spirv`) and validates them with `spirv-val`
+  at build time.
+- **`git`** — required by Cargo (`CARGO_NET_GIT_FETCH_WITH_CLI=true`) to fetch
+  the `optics-app` git dependency.
 - **`wayland-protocols`/`vulkan-headers`** — headers the Optics window/gfx
   modules compile against.
 - **`binutils`** — `readelf` for the static-link gate in `[pipeline.staging]`.
@@ -134,44 +128,33 @@ Cargo build needs no extra native package.
 
 ## 5. Pipeline
 
-### prepare — fix the checkout layout
-
-```sh
-mv "${WORKDIR}/source/optics-0.0.93" "${WORKDIR}/source/optics"
-test -d "$src/optics/crates/optics-app"
-test -d "$src/optics/crates/optics-build"
-test -f "$src/optics/libs/app/include/optics/app.h"
-```
-
-The last check matters for the *next* stage: `optics-build` discovers a
-checkout by walking up from its own manifest directory looking for
-`libs/<component>/include/optics`.
-
 ### configure — configure Optics, static only
 
 ```sh
-cd source/optics
-meson setup build --buildtype=release \
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.104" \
+    --buildtype=release \
     -Ddefault_library=static -Dexamples=false -Dtests=false
 ```
 
-`default_library=static` is what makes the `-sys` crates link archives; a
-`both`/`shared` tree would let them prefer shared objects. The build tree lives
-at `source/optics/build`, which is exactly where `optics-build` looks by
-default, so no `OPTICS_SOURCE_DIR` / `OPTICS_*_BUILD_DIR` wiring is needed.
+`default_library=static` builds static archives only so the `-sys` crates never
+pick up shared objects.
 
 ### compile — Optics archives, then cargo
 
 ```sh
-meson compile -C source/optics/build
-cd source/unframed-0.0.2
-OPTICS_STATIC=1 cargo build --release --locked --bins
+meson compile -C "${WORKDIR}/optics-build"
+cd source/unframed-0.0.3
+OPTICS_STATIC=1 \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.104" \
+OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
+    cargo build --release --locked --bins
 ```
 
 `OPTICS_STATIC=1` turns "archives if you can find them" into "archives or fail",
 so a host that happens to expose `liboptics_*.so` cannot silently change the
-link mode. `CARGO_TARGET_DIR` points at `${WORKDIR}/target`, and staging reads
-from there.
+link mode. `OPTICS_SOURCE_DIR` and `OPTICS_BUILD_DIR` point the `optics-*-sys`
+build scripts directly at the in-forge build tree. `CARGO_TARGET_DIR` points at
+`${WORKDIR}/target`, and staging reads from there.
 
 `build.rs` calls `optics_build::relay_rpaths(...)` to embed the Optics library
 directories in the binary; in static mode those directories are empty, so no
@@ -235,7 +218,7 @@ Optional upstream checks inside the forge source tree (both are headless, so no
 compositor is needed):
 
 ```sh
-cd source/unframed-0.0.2
+cd source/unframed-0.0.3
 cargo clippy --all-targets
 cargo test --all-targets
 ```

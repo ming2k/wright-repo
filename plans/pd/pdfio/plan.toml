@@ -1,0 +1,46 @@
+name = "pdfio"
+version = "1.6.7"
+release = 1
+description = "Simple C library for reading and writing PDF files"
+license = "Apache-2.0 WITH LLVM-exception"
+arch = "x86_64"
+url = "https://www.msweet.org/pdfio/"
+
+link_deps = ['glibc', 'libpng', 'zlib']
+build_deps = ['pkgconf']
+
+[[sources]]
+type = "http"
+sha256 = "4ca478ed8399ec0176b7cb849fd9c368305f357a985d44301d669170496e432a"
+url = "https://github.com/michaelrsweet/pdfio/releases/download/v${VERSION}/pdfio-${VERSION}.tar.gz"
+extract_to = "source"
+
+[options]
+ccache = true
+
+[pipeline.configure]
+script = '''
+cd source/pdfio-${VERSION}
+./configure \
+    --prefix=/usr \
+    --enable-shared \
+    --disable-static \
+    --enable-libpng'''
+
+[pipeline.compile]
+script = '''
+cd source/pdfio-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.check]
+script = '''
+cd source/pdfio-${VERSION}
+test -e libpdfio.so.1'''
+
+[pipeline.staging]
+script = '''
+cd source/pdfio-${VERSION}
+make DESTDIR=${STAGING_DIR} install'''
+
+[[output]]
+runtime_deps = ['glibc', 'libpng', 'zlib']

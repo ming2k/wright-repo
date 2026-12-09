@@ -1,0 +1,54 @@
+name = "libcupsfilters"
+version = "2.2.1"
+release = 1
+description = "OpenPrinting CUPS Filters library for converting print jobs between formats"
+license = "Apache-2.0 WITH LLVM-exception"
+arch = "x86_64"
+url = "https://github.com/OpenPrinting/libcupsfilters"
+
+link_deps = ['cups:libcups', 'dbus:libdbus', 'fontconfig', 'glibc', 'lcms2', 'libjpeg-turbo', 'libjxl', 'libpng', 'libtiff', 'pdfio', 'poppler']
+build_deps = ['gettext', 'pkgconf']
+
+[[sources]]
+type = "http"
+sha256 = "0a22b849d5068c4c86b20fbb4192d3faa3dabcc9ee844c8fd73710ed821d4860"
+url = "https://github.com/OpenPrinting/libcupsfilters/releases/download/${VERSION}/libcupsfilters-${VERSION}.tar.xz"
+extract_to = "source"
+
+[options]
+ccache = true
+
+[pipeline.configure]
+script = '''
+cd source/libcupsfilters-${VERSION}
+./configure \
+    --prefix=/usr \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --disable-static \
+    --disable-exif \
+    --disable-ghostscript \
+    --disable-mutool \
+    --enable-dbus \
+    --with-cups-rundir=/run/cups \
+    --with-ippfind-path=/usr/bin/ippfind \
+    --with-pdftoppm-path=/usr/bin/pdftoppm'''
+
+[pipeline.compile]
+script = '''
+cd source/libcupsfilters-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.check]
+script = '''
+cd source/libcupsfilters-${VERSION}
+test -e .libs/libcupsfilters.so.2'''
+
+[pipeline.staging]
+script = '''
+cd source/libcupsfilters-${VERSION}
+make DESTDIR=${STAGING_DIR} install
+find ${STAGING_DIR}/usr/lib -name '*.la' -delete'''
+
+[[output]]
+runtime_deps = ['cups:libcups', 'dbus:libdbus', 'fontconfig', 'glibc', 'lcms2', 'libjpeg-turbo', 'libjxl', 'libpng', 'libtiff', 'pdfio', 'poppler']

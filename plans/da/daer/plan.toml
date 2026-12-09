@@ -1,5 +1,5 @@
 name = "daer"
-version = "0.1.4"
+version = "0.1.9"
 release = 1
 description = "eBPF transparent proxy for Linux with a Rust userspace"
 license = "AGPL-3.0-only"
@@ -28,7 +28,7 @@ type = "http"
 # that pins this digest is not hashed by it. The value cannot live in the project tree:
 # `git archive` embeds the commit SHA in the archive's pax header, so committing a digest
 # would change the commit, the header, and therefore the archive it describes.
-sha256 = "14c70191191aa250dc14b1319f654f07de04fd05c97b0e82fdadd22ecff3b7ea"
+sha256 = "38198318e7a691ddc8f2d5e126f13db57af51e6e2227c439cfbed2f161a8eb66"
 url = "https://github.com/ming2k/daer/archive/refs/tags/v${VERSION}.tar.gz"
 extract_to = "source"
 

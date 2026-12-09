@@ -1,5 +1,5 @@
 name = "tessera"
-version = "0.0.109"
+version = "0.0.112"
 release = 1
 description = "Tessera Wayland compositor and desktop shell"
 license = "MIT"
@@ -27,19 +27,19 @@ link_deps = [
 [[sources]]
 type = "http"
 url = "https://github.com/atrium-desktop/tessera/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "10919bfa7abecc050b42311212b7b0329de383f09ff7e1655bae3b8ddfe42804"
+sha256 = "33fa6b103fdeead4a295c35e005dc3575a6017de9a1474c563206b201c013079"
 extract_to = "source"
 
 # Build pinned Optics statically in-forge to avoid pre-1.0 SONAME runtime coupling.
 [[sources]]
 type = "http"
-url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.100.tar.gz"
-sha256 = "082323afca28acf6c4fff38da20175166a057b9706b75c90b5800ed5ff10aceb"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.104.tar.gz"
+sha256 = "ed9f81797984c7680795f9ac4e43ebf70f793304d7cebe37ac0bbd4926814283"
 extract_to = "source"
 
 [pipeline.configure]
 script = '''
-meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.100" \
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.104" \
     --buildtype=release \
     -Ddefault_library=static \
     -Dexamples=false \
@@ -54,13 +54,14 @@ meson compile -C "${WORKDIR}/optics-build"
 
 cd source/tessera-${VERSION}
 OPTICS_STATIC=1 \
-OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.100" \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.104" \
 OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
     cargo build --locked --release \
         -p tessera \
         -p tessera-idle \
         -p tessera-lock \
         -p tessera-settings \
+        -p tessera-shell-client \
         -p tessera-mcp \
         -p tessera-network-system \
         -p tessera-cast
@@ -71,7 +72,7 @@ script = '''
 cd source/tessera-${VERSION}
 
 for b in \
-    tessera tessera-idle tessera-lock tessera-settings tessera-mcp \
+    tessera tessera-idle tessera-lock tessera-settings tessera-shell tessera-mcp \
     tessera-networkd tessera-cast tessera-castd; do
     install -Dm755 "${WORKDIR}/target/release/$b" "${STAGING_DIR}/usr/bin/$b"
 done
