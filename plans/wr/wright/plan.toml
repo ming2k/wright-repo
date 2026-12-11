@@ -1,5 +1,5 @@
 name = "wright"
-version = "5.9.0"
+version = "5.9.1"
 release = 1
 description = "Declarative, extensible, sandboxed Linux package manager"
 license = "MIT"
@@ -14,7 +14,7 @@ link_deps = ['gcc:gcc-libs', 'glibc']
 
 [[sources]]
 type = "http"
-sha256 = "964ed9d74e4744fa54a35f9fdf73c6925c7d5f4e48606e4bb99cf0dc04c3c1b5"
+sha256 = "f10da25793237737ffb28fade6ea6fa21f2cc7a21559874518699b459c87890c"
 url = "https://github.com/ming2k/wright/archive/refs/tags/v${VERSION}.tar.gz"
 extract_to = "source"
 
@@ -28,7 +28,7 @@ isolation = "relaxed"
 script = '''
 cd source/wright-${VERSION}
 export CARGO_HOME=${WORKDIR}/.cargo
-cargo build --release'''
+cargo build --locked --release'''
 
 [pipeline.staging]
 script = '''

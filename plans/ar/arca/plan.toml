@@ -1,5 +1,5 @@
 name = "arca"
-version = "0.2.19"
+version = "0.2.20"
 release = 1
 description = "Fast file manager and desktop file chooser for Wayland"
 license = "MIT"
@@ -9,6 +9,8 @@ url = "https://github.com/atrium-desktop/arca"
 build_deps = [
     'rust-bin', 'pkgconf', 'llvm:clang', 'binutils',
     'meson', 'ninja', 'shader-slang >= 2026.17',
+    # optics-sc validates every generated shader with spirv-val.
+    'spirv-tools',
     'wayland-protocols', 'vulkan-headers',
 ]
 link_deps = [
@@ -21,18 +23,18 @@ link_deps = [
 [[sources]]
 type = "http"
 url = "https://github.com/atrium-desktop/arca/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "931a5b3f4834832f7c6f673af5b3f82afd51dd994cce5bb8a6f40e6e742a2482"
+sha256 = "70a9d518e958ef1535c94ff0b019f267ed061c22084f569a33c2b016aefe5380"
 extract_to = "source"
 
-# Arca v0.2.19 defaults to static Optics linking (`features = ["static"]`)
-# against Optics v0.0.93 so the shipped binary embeds liboptics_*.a and carries
+# Arca v0.2.20 defaults to static Optics linking (`features = ["static"]`)
+# against Optics v0.0.106 so the shipped binary embeds liboptics_*.a and carries
 # no runtime dependency on pre-1.0 Optics SONAMEs. Build the pinned Optics
 # static archives in-forge instead of coupling this plan to the system optics
 # package (ADR-0014 / ADR-0016).
 [[sources]]
 type = "http"
-url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.93.tar.gz"
-sha256 = "a95bc5462356bbbc597b5ce078800edaa72404e2a9a820084e41c6ad62f892ee"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.106.tar.gz"
+sha256 = "c01f2d17126dce94593527ecf55e11b2c2ba52b72d8f9ef2d16e698205f5991e"
 extract_to = "source"
 
 [pipeline.configure]
@@ -41,10 +43,10 @@ cd source/arca-${VERSION}
 # A local .cargo/config.toml must never be present in the release source.
 test ! -e .cargo/config.toml
 
-# Configure the pinned Optics v0.0.93 tree for static-only release archives.
+# Configure the pinned Optics v0.0.106 tree for static-only release archives.
 # Arca's cargo build resolves the tagged Optics Git bindings and the -sys build
 # scripts discover these archives through OPTICS_SOURCE_DIR/OPTICS_BUILD_DIR.
-meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.93" \
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.106" \
     --buildtype=release \
     -Ddefault_library=static \
     -Dexamples=false \
@@ -59,7 +61,7 @@ meson compile -C "${WORKDIR}/optics-build"
 
 cd source/arca-${VERSION}
 OPTICS_STATIC=1 \
-OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.93" \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.106" \
 OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
     cargo build --locked --release -p arca
 '''
@@ -79,13 +81,16 @@ install -Dm644 "$src/assets/arca.desktop" \
 install -Dm644 "$src/assets/org.tessera.Arca.metainfo.xml" \
     "$out/share/metainfo/org.tessera.Arca.metainfo.xml"
 
-install -Dm644 "$src/assets/icons/folder.svg" \
+install -Dm644 "$src/assets/arca.svg" \
     "$out/share/icons/hicolor/scalable/apps/arca.svg"
 
-for icon in "$src/assets/icons/"*.svg; do
-    install -Dm644 "$icon" "$out/share/arca/icons/$(basename "$icon")"
+for size in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "$src/assets/icons/hicolor/${size}x${size}/apps/arca.png" \
+        "$out/share/icons/hicolor/${size}x${size}/apps/arca.png"
 done
 
+install -Dm644 "$src/LICENSE" \
+    "$out/share/licenses/arca/LICENSE"
 install -Dm644 "$src/assets/icons/LICENSE-material-rounded.txt" \
     "$out/share/licenses/arca/LICENSE-material-rounded.txt"
 
