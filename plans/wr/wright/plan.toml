@@ -1,10 +1,10 @@
 name = "wright"
-version = "5.10.3"
+version = "5.15.0"
 release = 1
 description = "Declarative, extensible, sandboxed Linux package manager"
 license = "MIT"
 arch = "x86_64"
-url = "https://github.com/ming2k/wright"
+url = "https://github.com/theseus-linux/wright"
 
 # `mold` is not optional: the upstream `.cargo/config.toml` hard-codes
 # `-C link-arg=-fuse-ld=mold` for x86_64-unknown-linux-gnu, so a build without
@@ -14,8 +14,8 @@ link_deps = ['gcc:gcc-libs', 'glibc']
 
 [[sources]]
 type = "http"
-sha256 = "fea74c95a5fe32c9dd8affb5309a4bbc92ab259a0a4f0a1b5504191776b8493e"
-url = "https://github.com/ming2k/wright/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "20a917e2fd00a670f4443995cc12dd919c2c69eea800f9c57846f98b62cc4735"
+url = "https://github.com/theseus-linux/wright/archive/refs/tags/v${VERSION}.tar.gz"
 extract_to = "source"
 
 [[sources]]
