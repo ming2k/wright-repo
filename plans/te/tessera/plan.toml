@@ -1,13 +1,13 @@
 name = "tessera"
-version = "0.0.134"
+version = "0.0.139"
 release = 1
 description = "Tessera Wayland compositor and desktop shell"
 license = "MIT"
 arch = "x86_64"
-url = "https://github.com/atrium-desktop/tessera"
+url = "https://github.com/tessera-desktop/tessera"
 
 build_deps = [
-    'rust-bin', 'pkgconf', 'llvm:clang', 'git',
+    'rust-bin', 'pkgconf', 'llvm:clang', 'git', 'make',
     'meson', 'ninja', 'shader-slang >= 2026.17',
     # Optics and Tessera shader build scripts validate generated SPIR-V with spirv-val.
     'spirv-tools',
@@ -20,14 +20,14 @@ link_deps = [
     'librsvg >= 2.48', 'cairo', 'glib',
     'libpng', 'libjpeg-turbo', 'libwebp',
     'wayland', 'libxkbcommon', 'libinput', 'seatd',
-    'systemd', 'linux-pam', 'vulkan-loader', 'pipewire',
+    'systemd', 'linux-pam', 'polkit', 'vulkan-loader', 'pipewire',
     'gcc:gcc-libs', 'glibc',
 ]
 
 [[sources]]
 type = "http"
-url = "https://github.com/atrium-desktop/tessera/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "5cbbab28e0e99f82b53314cc2683ad8913edb08f6ddd86d4ebe334d0f9c4508f"
+url = "https://github.com/tessera-desktop/tessera/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "70494642257fab91f62758f4a9d47a464b990434e16435bf486f4221628dd6e8"
 extract_to = "source"
 
 [pipeline.compile]
@@ -36,13 +36,14 @@ env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target'
 script = '''
 cd source/tessera-${VERSION}
 # Build the default workspace components (`core` + `agent`, matching
-# `xtask install` defaults; optional Miracast crates are excluded per ADR-0338).
-# Optics is fetched from the git tag pinned in Cargo.toml / Cargo.lock and
-# auto-built statically into ${WORKDIR}/optics-cache by optics-build.
+# `Makefile` defaults). Optics is fetched from the git revision pinned in
+# Cargo.toml / Cargo.lock and auto-built statically into ${WORKDIR}/optics-cache
+# by optics-build.
 OPTICS_STATIC=1 \
 OPTICS_CACHE_DIR="${WORKDIR}/optics-cache" \
     cargo build --locked --release \
         -p tessera \
+        -p tessera-auth \
         -p tessera-idle \
         -p tessera-lock \
         -p tessera-settings \
@@ -50,17 +51,17 @@ OPTICS_CACHE_DIR="${WORKDIR}/optics-cache" \
         -p tessera-mcp \
         -p tessera-nora \
         -p tessera-network-system \
-        -p tessera-bluetooth-system \
-        -p xtask
+        -p tessera-bluetooth-system
 '''
 
 [pipeline.staging]
 script = '''
-"${WORKDIR}/target/release/xtask" install \
-    --destdir "${STAGING_DIR}" \
-    --prefix /usr \
-    --sysconfdir /etc \
-    --bin-dir "${WORKDIR}/target/release"
+cd source/tessera-${VERSION}
+make install \
+    DESTDIR="${STAGING_DIR}" \
+    PREFIX=/usr \
+    SYSCONFDIR=/etc \
+    BIN_DIR="${WORKDIR}/target/release"
 '''
 
 [[output]]
@@ -69,7 +70,7 @@ runtime_deps = [
     'librsvg >= 2.48', 'cairo', 'glib',
     'libpng', 'libjpeg-turbo', 'libwebp',
     'brightnessctl', 'dbus',
-    'seatd', 'libinput', 'systemd', 'linux-pam', 'libcap', 'pipewire',
+    'seatd', 'libinput', 'systemd', 'linux-pam', 'polkit', 'libcap', 'pipewire',
     'wayland', 'libxkbcommon', 'vulkan-loader',
     'gcc:gcc-libs', 'glibc',
     'bash', 'procps-ng',

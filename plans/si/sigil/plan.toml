@@ -4,10 +4,10 @@ release = 1
 description = "Industrial-grade zero-friction Secret Service daemon and PAM unlock module"
 license = "MIT"
 arch = "x86_64"
-url = "https://github.com/atrium-desktop/sigil"
+url = "https://github.com/tessera-desktop/sigil"
 
 build_deps = [
-    'rust-bin', 'pkgconf', 'llvm:clang', 'binutils',
+    'rust-bin', 'pkgconf', 'llvm:clang', 'git', 'binutils',
     'meson', 'ninja', 'shader-slang >= 2026.17',
     # Optics validates internal SPIR-V shaders with spirv-val.
     'spirv-tools',
@@ -22,7 +22,7 @@ link_deps = [
 
 [[sources]]
 type = "http"
-url = "https://github.com/atrium-desktop/sigil/archive/refs/tags/v${VERSION}.tar.gz"
+url = "https://github.com/tessera-desktop/sigil/archive/refs/tags/v${VERSION}.tar.gz"
 sha256 = "be73029f2e6109bf45eb6a1fffd8726b3545c08d32f90a6d35f7366151ae56df"
 extract_to = "source"
 
@@ -31,7 +31,7 @@ extract_to = "source"
 [[sources]]
 type = "http"
 url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.118.tar.gz"
-sha256 = "41f296cf3c155ff93108bfcff9479b12e407202e74e771b14197745495608ece"
+sha256 = "40f188cf333c6ef53d8890efad9359e8f2f32e6717f6acfba3c0cd67f03c8c26"
 extract_to = "source"
 
 [pipeline.configure]

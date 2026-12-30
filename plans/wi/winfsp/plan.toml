@@ -1,0 +1,16 @@
+name = "winfsp"
+version = "2.2.26323"
+release = 1
+description = "WinFsp filesystem framework installer for Windows guests"
+license = "GPL-3.0-only WITH LicenseRef-WinFsp-exception"
+arch = "any"
+url = "https://winfsp.dev/"
+
+[[sources]]
+type = "http"
+sha256 = "36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19"
+url = "https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-${VERSION}.msi"
+
+[pipeline.staging]
+script = '''
+install -Dm644 ${WORKDIR}/winfsp-${VERSION}.msi ${STAGING_DIR}/usr/share/winfsp/winfsp.msi'''

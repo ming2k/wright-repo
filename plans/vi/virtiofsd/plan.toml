@@ -1,0 +1,40 @@
+name = "virtiofsd"
+version = "1.15.0"
+release = 1
+description = "Virtio-fs daemon for sharing host directories with virtual machines"
+license = "Apache-2.0 AND BSD-3-Clause"
+arch = "x86_64"
+url = "https://gitlab.com/virtio-fs/virtiofsd"
+
+link_deps = ['gcc:gcc-libs', 'glibc', 'libcap-ng', 'libseccomp']
+build_deps = ['rust-bin', 'tar']
+
+[[sources]]
+type = "http"
+sha256 = "aeac41b813d490bb11941595b0ba09e49b8884dbe0d47f5df2fd891c8e0ecace"
+url = "https://static.crates.io/crates/virtiofsd/virtiofsd-${VERSION}.crate"
+
+[pipeline.prepare]
+script = '''
+tar -xzf "${WORKDIR}/virtiofsd-${VERSION}.crate"'''
+
+[pipeline.compile]
+isolation = "relaxed"
+script = '''
+cd virtiofsd-${VERSION}
+cargo build --release --locked --bin virtiofsd'''
+
+[pipeline.check]
+script = '''
+virtiofsd-${VERSION}/target/release/virtiofsd --version'''
+
+[pipeline.staging]
+script = '''
+cd virtiofsd-${VERSION}
+install -Dm755 target/release/virtiofsd ${STAGING_DIR}/usr/bin/virtiofsd
+install -Dm644 50-virtiofsd.json ${STAGING_DIR}/usr/share/qemu/vhost-user/50-virtiofsd.json
+sed -i 's|/usr/libexec/virtiofsd|/usr/bin/virtiofsd|' ${STAGING_DIR}/usr/share/qemu/vhost-user/50-virtiofsd.json
+install -Dm644 LICENSE-* -t ${STAGING_DIR}/usr/share/licenses/virtiofsd'''
+
+[[output]]
+runtime_deps = ['gcc:gcc-libs', 'glibc', 'libcap-ng', 'libseccomp']
